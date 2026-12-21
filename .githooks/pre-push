@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pre-push: run scripts/check, what CI runs. Enable once per clone:
+# pre-push: run scripts/check, what CI runs, on a clean checkout of the pushed commit. Enable once per clone:
 #   git config core.hooksPath .githooks
 # Never skip it: a failure here is one CI would report. This file is the template every repo
 # copies byte for byte from splitleafhq/.github; change it there, where scripts/test-pre-push tests it.
@@ -23,4 +23,13 @@ if [[ -n $status ]]; then
   echo "pre-push: uncommitted changes; commit or stash them so the check tests what is pushed" >&2
   exit 1
 fi
-exec scripts/check
+# The check runs in a fresh detached worktree of that commit, the way CI checks it out: files git ignores here (a
+# deleted module's caches, build output) are not in the push, and a check that walks the disk must not see them.
+top=$(pwd)
+tree=$(mktemp -d /tmp/pre-push.XXXXXX)
+# The worktree is this hook's own fresh copy, so --force only drops what the check wrote there; other worktrees
+# are left as they are.
+trap 'cd "$top"; git worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"' EXIT
+git worktree add -q --detach "$tree" "$head"
+cd "$tree"
+scripts/check
