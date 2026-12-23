@@ -111,8 +111,10 @@ func (c *call) initOwnBranch() (output, error) {
 	if !filepath.IsAbs(exclude) {
 		exclude = filepath.Join(c.env.Dir, exclude)
 	}
-	if err := addExclude(exclude); err != nil {
-		return output{}, err
+	for _, line := range []string{excludeLine, "/" + initTemp + "*"} {
+		if err := addExclude(exclude, line); err != nil {
+			return output{}, err
+		}
 	}
 	// The tracker is made in a folder that nobody looks in and moved into place when it is whole. Another process could
 	// write to one made in place, and a failed setup would delete that write.
@@ -237,22 +239,22 @@ func setUpOwnBranch(dir, url string) error {
 	return nil
 }
 
-// addExclude adds excludeLine to the exclude file at path, making the file and its folder when they are missing,
+// addExclude adds the line add to the exclude file at path, making the file and its folder when they are missing,
 // unless a line already says it.
-func addExclude(path string) error {
+func addExclude(path, add string) error {
 	text, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	for line := range strings.SplitSeq(string(text), "\n") {
-		if strings.TrimSpace(line) == excludeLine {
+		if strings.TrimSpace(line) == add {
 			return nil
 		}
 	}
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
 		text = append(text, '\n')
 	}
-	text = append(text, excludeLine+"\n"...)
+	text = append(text, add+"\n"...)
 	if err := os.MkdirAll(filepath.Dir(path), excludeDirPerm); err != nil {
 		return err
 	}

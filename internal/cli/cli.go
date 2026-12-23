@@ -93,18 +93,18 @@
 //     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and
 //     an origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. When
 //     there is an origin but no origin/cairn, as in a clone of one branch, it asks origin (git ls-remote), with no
-//     prompt and for at most 10 seconds: when origin has a branch cairn, it is "exists", changes nothing, and its
+//     prompt and for about 10 seconds: when origin has a branch cairn, it is "exists", changes nothing, and its
 //     message names the git fetch that brings the branch; when origin does not answer, it warns "not checked whether
-//     origin has a branch cairn: <the error>" and goes on. Then it adds the line "/.cairn" to the repository's
-//     info/exclude, unless a line already says it. When origin/cairn holds a tracker, it attaches it, git clone
-//     --single-branch --branch cairn <origin's URL> .cairn, and its text is "attached <the .cairn path> to
-//     origin/cairn\n". Otherwise it makes it: init's files with commit: true in config.yml, git init on the branch
+//     origin has a branch cairn: <the error>" and goes on. Then it adds the lines "/.cairn" and "/.cairn-tmp-init-*"
+//     to the repository's info/exclude, unless they are there already. When origin/cairn holds a tracker, it attaches
+//     it, git clone --single-branch --branch cairn <origin's URL> .cairn, and its text is "attached <the .cairn path>
+//     to origin/cairn\n". Otherwise it makes it: init's files with commit: true in config.yml, git init on the branch
 //     cairn, with origin's URL as the remote origin and origin/cairn as the branch's upstream when the code repository
 //     has an origin, and one commit of every file, "chore(cairn): init". Either way the user.name and user.email that
 //     the code repository's own config sets, in its file or in one it includes, are set in the tracker's too, so
 //     commits in both have one author. All of it happens in a folder .cairn-tmp-init-<random> beside .cairn, which is
 //     moved to .cairn at the end, and is "exists" when another init was faster. When a step before that commit fails,
-//     it leaves no .cairn and is an "error", so init can run again; the exclude line stays. When that commit fails,
+//     it leaves no .cairn and is an "error", so init can run again; the exclude lines stay. When that commit fails,
 //     the tracker stands, uncommitted, with the warning "not committed: <the error>". Its text is then "initialized
 //     <the .cairn path> on branch cairn\n". Data either way: {"dir": the .cairn path, "branch": "cairn"}. It never
 //     pushes.

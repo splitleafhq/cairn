@@ -187,18 +187,20 @@ func (s *Store) SaveConfig(c model.Config) error {
 }
 
 // makeDir makes one of Init's folders. It is a variable so that a test can act just before it.
-var makeDir = os.MkdirAll
+var makeDir = os.Mkdir
 
 // Init makes dir/.cairn with config.yml (DefaultConfig's fields, empty body), an issues and a milestones folder, and
 // a .gitignore holding ".index/\n" and ".cairn-tmp-*\n", so git never sees WriteFileAtomic's temporary files. It
 // returns ErrExists when dir/.cairn already exists and changes nothing.
 func Init(dir string) (*Store, error) {
 	s := &Store{Dir: filepath.Join(dir, DirName)}
-	if _, err := os.Stat(s.Dir); err == nil {
-		return nil, ErrExists
-	}
-	for _, sub := range []string{IssuesDir, milestonesDir} {
-		if err := makeDir(filepath.Join(s.Dir, sub), dirPerm); err != nil {
+	// Each folder must be new, so of two processes that do this at once, only one goes on to write the files.
+	for _, sub := range []string{"", IssuesDir, milestonesDir} {
+		err := makeDir(filepath.Join(s.Dir, sub), dirPerm)
+		if errors.Is(err, fs.ErrExist) {
+			return nil, ErrExists
+		}
+		if err != nil {
 			return nil, err
 		}
 	}

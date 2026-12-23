@@ -299,13 +299,14 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   `git -C .cairn pull` brings in other people's.
 - A clone that follows one branch has no `origin/cairn` even when the remote has it, so before it makes a tracker it
   asks the remote. When the branch is there, it stops and names the command that fetches it. It never asks for a
-  password and waits at most 10 seconds; when it gets no answer, it warns and goes on, so a second tracker is still
-  possible then. A `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand` or askpass program that you have set is used as it
-  is.
+  password and gives up after about 10 seconds; when it gets no answer, it warns and goes on, so a second tracker is
+  still possible then. A `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand` or askpass program that you have set is used as
+  it is.
 - The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, in its
   file or in one it includes, so its commits have the same author. Settings of one worktree are not read.
 - The tracker is made in a folder beside it, `.cairn-tmp-init-…`, and moved to `.cairn` when it is whole, so nobody
-  writes to one whose setup then fails. An `init` that is killed can leave that folder behind; delete it.
+  writes to one whose setup then fails. A second line in `.git/info/exclude`, `/.cairn-tmp-init-*`, hides it from the
+  code repository. An `init` that is killed can leave that folder behind; delete it.
 - `cairn init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn`
   holds one (it names the command that attaches it), and not where a tracker on its own branch already serves the
   folder.
