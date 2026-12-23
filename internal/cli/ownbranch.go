@@ -47,24 +47,41 @@ const (
 const checkoutGit = ".git"
 
 // refuseSecondTracker is "exists" when dir already has a .cairn, or when store.Find from dir reaches a tracker on
-// its own branch, so that init never starts a tracker that would hide one already serving dir.
+// its own branch, so that init never starts a tracker that would hide one already serving dir. When store.Find cannot
+// tell, its error stands. Links in dir are resolved first, as findStore does.
 func refuseSecondTracker(dir string) error {
-	if _, err := os.Lstat(filepath.Join(dir, store.DirName)); err == nil {
-		return store.ErrExists
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
 	}
-	if s, err := store.Find(dir); err == nil && s.OwnBranch() {
+	own := filepath.Join(dir, store.DirName)
+	inWay := exists(own) // before Find, so a tracker that another init puts in place in between is not taken for a leftover
+	s, err := store.Find(dir)
+	if err != nil && !errors.Is(err, store.ErrNoTracker) {
+		return err
+	}
+	switch {
+	case inWay && (err != nil || s.Dir != own):
+		return existsError(own + " is in the way: it holds no tracker (no " + store.ConfigFile +
+			", issue or milestone). Move it away and run init again")
+	case inWay:
+		return store.ErrExists
+	case err == nil && s.OwnBranch():
 		return existsError("a tracker on its own branch already serves this folder: " + s.Dir)
 	}
 	return nil
 }
 
+// exists reports whether there is anything at p, a link to nothing included.
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
 // originHasTracker reports whether dir is a checkout's top folder whose origin/cairn holds a tracker: a config.yml at
 // its top. It runs git only when dir has a .git, and a git failure counts as no.
 func originHasTracker(dir string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, checkoutGit)); err != nil {
-		return false
-	}
-	return gitRepo{dir: dir}.holdsTracker()
+	return exists(filepath.Join(dir, checkoutGit)) && gitRepo{dir: dir}.holdsTracker()
 }
 
 // holdsTracker reports whether origin/cairn has a config.yml at its top.

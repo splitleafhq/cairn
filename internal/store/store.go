@@ -68,8 +68,9 @@ type Store struct {
 // Find walks up from start, which must be an absolute path, and opens the first tracker it finds. In each folder it
 // looks first for a ".cairn" folder, then, when the folder is the top of a linked git worktree, for the main
 // checkout's ".cairn", which counts only when it is on its own branch (OwnBranch). It returns ErrNoTracker when it
-// reaches the root without finding one; a ".cairn" that is a file does not count. A ".cairn" that cannot be checked, as
-// when it is a link into a folder that cannot be read, is an error, not one more folder to walk past.
+// reaches the root without finding one; a ".cairn" that is a file, or a folder that holds no tracker (trackerAt), does
+// not count. A ".cairn" that cannot be checked, as when it is a link to nothing or into a folder that cannot be read,
+// is an error, not one more folder to walk past, and so is a linked worktree's main checkout that cannot be read.
 //
 // It finds the main checkout as git lays it out, reading files and running no git: the worktree's ".git" file says
 // "gitdir: <path>", that folder's "commondir" file names the repository's git folder, and the main checkout is that
@@ -78,21 +79,77 @@ type Store struct {
 // repository, which has no main checkout) are no link, and the walk goes on up.
 func Find(start string) (*Store, error) {
 	for dir := start; ; dir = filepath.Dir(dir) {
-		candidate := filepath.Join(dir, DirName)
-		fi, err := os.Stat(candidate)
-		if err == nil && fi.IsDir() {
-			return &Store{Dir: candidate}, nil
+		s, err := trackerAt(dir)
+		if errors.Is(err, ErrNoTracker) {
+			s, err = linkedTracker(dir)
 		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		if s, ok := linkedTracker(dir); ok {
-			return s, nil
+		if !errors.Is(err, ErrNoTracker) {
+			return s, err
 		}
 		if filepath.Dir(dir) == dir {
 			return nil, ErrNoTracker
 		}
 	}
+}
+
+// cairnFolder is dir's ".cairn" folder, or ErrNoTracker when it is missing or a file. A link to nothing is an error.
+func cairnFolder(dir string) (*Store, error) {
+	s := &Store{Dir: filepath.Join(dir, DirName)}
+	if _, err := os.Lstat(s.Dir); errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoTracker
+	}
+	fi, err := os.Stat(s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, ErrNoTracker
+	}
+	return s, nil
+}
+
+// has reports whether there is anything called name in the tracker's folder.
+func (s *Store) has(name string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(s.Dir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// trackerAt is the tracker in dir itself, or ErrNoTracker when dir/.cairn is missing, a file, or a leftover: a folder
+// with no config.yml, no ".git", and no file in its issues and milestones folders but ones whose names start with ".",
+// which are never an issue's, a comment's or a milestone's. Git leaves such a folder behind when it takes a tracker away
+// with its branch.
+func trackerAt(dir string) (*Store, error) {
+	s, err := cairnFolder(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{ConfigFile, gitName} {
+		if found, err := s.has(name); found || err != nil {
+			return s, err
+		}
+	}
+	found := false
+	for _, name := range []string{IssuesDir, milestonesDir} {
+		err := filepath.WalkDir(filepath.Join(s.Dir, name), func(_ string, e fs.DirEntry, err error) error {
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return nil
+			case err != nil:
+				return err
+			case !e.IsDir() && !strings.HasPrefix(e.Name(), "."):
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if found || err != nil {
+			return s, err
+		}
+	}
+	return nil, ErrNoTracker
 }
 
 // UserConfigFile is the user config file's path in the user's config folder.
@@ -144,42 +201,59 @@ const (
 )
 
 // linkedTracker is the main checkout's tracker when dir is the top of a linked worktree and that tracker is on its own
-// branch, as Find describes.
-func linkedTracker(dir string) (*Store, bool) {
-	gitdir, ok := pathIn(filepath.Join(dir, gitName), gitdirPrefix, dir)
-	if !ok {
-		return nil, false
+// branch, as Find describes, else ErrNoTracker.
+func linkedTracker(dir string) (*Store, error) {
+	link := filepath.Join(dir, gitName)
+	if fi, err := os.Stat(link); err == nil && fi.IsDir() {
+		return nil, ErrNoTracker
 	}
-	common, ok := pathIn(filepath.Join(gitdir, commondirFile), "", gitdir)
-	if !ok || filepath.Base(common) != gitName {
-		return nil, false
+	gitdir, err := pathIn(link, gitdirPrefix, dir)
+	if err != nil {
+		return nil, err
 	}
-	s := &Store{Dir: filepath.Join(filepath.Dir(common), DirName)}
-	return s, s.OwnBranch()
+	common, err := pathIn(filepath.Join(gitdir, commondirFile), "", gitdir)
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Base(common) != gitName {
+		return nil, ErrNoTracker
+	}
+	s, err := cairnFolder(filepath.Dir(common))
+	if err != nil {
+		return nil, err
+	}
+	own, err := s.has(gitName)
+	if err == nil && !own {
+		return nil, ErrNoTracker
+	}
+	return s, err
 }
 
-// pathIn is the path that file holds after prefix, joined to base when it is relative. It is false when file cannot
-// be read, as when it is a folder, or does not start with prefix.
-func pathIn(file, prefix, base string) (string, bool) {
+// pathIn is the path that file holds after prefix, joined to base when it is relative. It is ErrNoTracker when there is
+// no such file or it does not start with prefix, and an error when it cannot be read.
+func pathIn(file, prefix, base string) (string, error) {
 	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", ErrNoTracker
+	}
 	if err != nil {
-		return "", false
+		return "", err
 	}
 	p, ok := strings.CutPrefix(strings.TrimSpace(string(data)), prefix)
 	if !ok || p == "" {
-		return "", false
+		return "", ErrNoTracker
 	}
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(base, p)
 	}
-	return p, true
+	return p, nil
 }
 
 // OwnBranch reports whether the tracker is on a branch of its own: its folder holds a ".git" of its own, so it is a
 // git repository apart from the code's.
 func (s *Store) OwnBranch() bool {
-	_, err := os.Stat(filepath.Join(s.Dir, gitName))
-	return err == nil
+	own, _ := s.has(gitName)
+	return own
 }
 
 // SaveConfig writes config.yml with c's fields and an empty body.
@@ -234,10 +308,17 @@ func Init(dir string) (*Store, error) {
 	return &Store{Dir: filepath.Join(dir, DirName)}, nil
 }
 
-// Config reads config.yml, or returns model.DefaultConfig when the file is missing.
+// Config reads config.yml, or returns model.DefaultConfig when the file is missing. On a tracker on its own branch a
+// missing file is an error: init commits one there, and a checkout in the code repository takes it away when the branch
+// it comes from holds a .cairn of its own.
 func (s *Store) Config() (model.Config, error) {
 	fields, _, err := readDoc(filepath.Join(s.Dir, ConfigFile))
 	if errors.Is(err, fs.ErrNotExist) {
+		if s.OwnBranch() {
+			quoted := "'" + strings.ReplaceAll(s.Dir, "'", `'\''`) + "'" // for a shell
+			return model.Config{}, fmt.Errorf("%s is missing; to bring it back, run: git -C %s checkout -- %s",
+				filepath.Join(s.Dir, ConfigFile), quoted, ConfigFile)
+		}
 		return model.DefaultConfig(), nil
 	}
 	if err != nil {

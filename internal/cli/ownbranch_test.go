@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -549,5 +550,85 @@ func TestWriteFromAHookOfTheCode(t *testing.T) {
 	}
 	if st := tr.status(); st != nil {
 		t.Errorf("the code repository's status %q", st)
+	}
+}
+
+// A .cairn that holds no tracker, such as the one git leaves when it takes a tracker away with its branch, is in init's
+// way, and init says so.
+func TestInitNamesALeftover(t *testing.T) {
+	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
+	if err := os.MkdirAll(filepath.Join(tr.dir, ".cairn", "milestones"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init"}, {"init", "--own-branch"}} {
+		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "holds no tracker") || !strings.Contains(errOut, "Move it away") {
+			t.Errorf("%q: exit %d, %q, want an error that says to move .cairn away", args, code, errOut)
+		}
+	}
+}
+
+// Through a link to a folder in a repository, init sees the tracker that serves that folder, as the other commands do.
+func TestInitThroughALink(t *testing.T) {
+	tr := codeClone(t)
+	tr.write("init", "--own-branch")
+	pkg, link := filepath.Join(tr.dir, "pkg"), filepath.Join(t.TempDir(), "link")
+	if err := os.Mkdir(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(pkg, link); err != nil {
+		t.Skip("no links here:", err)
+	}
+	tr.at(link).wantError(1, "exists", "init")
+	noCairn(t, pkg)
+}
+
+// In a linked worktree whose main checkout's tracker can't be read, init starts no second one.
+func TestInitBesideAnUnreadableTracker(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("root reads any folder, and Windows has no such mode")
+	}
+	tr := codeClone(t)
+	tr.write("init", "--own-branch")
+	wt := tr.at(filepath.Join(filepath.Dir(tr.dir), "wt"))
+	tr.git("worktree", "add", "-q", "-b", "wt", wt.dir)
+	main := filepath.Join(tr.dir, ".cairn")
+	if err := os.Chmod(main, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(main, 0o755) })
+	wt.wantError(1, "error", "init")
+	noCairn(t, wt.dir)
+}
+
+// Checking out a code branch that holds a .cairn of its own and coming back takes the tracker's config.yml away. Then a
+// command that reads the config stops, where the defaults would turn commit on write off without a word, and the command
+// that its message gives brings the file back, whatever the folder is called.
+func TestOwnBranchLostConfig(t *testing.T) {
+	isolateGit(t)
+	tr := &tracker{t: t, dir: filepath.Join(t.TempDir(), "it's $HOME"), now: t0,
+		env: map[string]string{"CAIRN_ACTOR": "alice"}, rnd: &seq{}}
+	if err := os.Mkdir(tr.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tr.git("init", "-q")
+	tr.write("init", "--own-branch")
+	id := tr.write("new", "Keep committing")
+	if err := os.Remove(filepath.Join(tr.dir, ".cairn", "config.yml")); err != nil {
+		t.Fatal(err)
+	}
+	var command string
+	for _, args := range [][]string{{"new", "Add another"}, {"edit", id, "--tag", "x"}, {"ls"}} {
+		code, _, errOut := tr.run(args...)
+		var ok bool
+		if _, command, ok = strings.Cut(errOut, "run: "); code != 1 || !ok {
+			t.Fatalf("%q: exit %d, %q, want an error with a command to run", args, code, errOut)
+		}
+	}
+	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v, %s", command, err, out)
+	}
+	id = tr.write("new", "Add another")
+	if got := tr.git("-C", ".cairn", "log", "-1", "--format=%s"); got != "chore(cairn): new "+id+" (by alice)\n" {
+		t.Errorf("the write after it: last commit %q", got)
 	}
 }
