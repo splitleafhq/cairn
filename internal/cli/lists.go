@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/splitleafhq/cairn/internal/model"
+	"github.com/splitleafhq/cairn/internal/store"
 	"github.com/splitleafhq/cairn/internal/words"
 )
 
@@ -180,7 +182,8 @@ func runSearch(c *call) (output, error) {
 		return output{}, err
 	}
 	archived := c.switches[flagArchived]
-	data := []searchJSON{}
+	var hits []searchHit
+	searched := 0
 	for _, i := range issues {
 		if hidden(cfg, i.Status, true, archived) {
 			continue
@@ -189,17 +192,55 @@ func runSearch(c *call) (output, error) {
 		if err != nil {
 			return output{}, err
 		}
-		if n := words.Shared(query, searchText(i, comments)); n > 0 {
-			data = append(data, searchJSON{issueSummary(i), n})
+		searched++
+		if found := words.Common(query, searchText(i, comments)); len(found) > 0 {
+			hits = append(hits, searchHit{issue: i, words: found})
 		}
 	}
-	slices.SortStableFunc(data, func(a, b searchJSON) int { return cmp.Compare(b.Matches, a.Matches) })
-	data = keep(c, data, limit, false)
+	rankHits(hits, searched)
+	hits = keep(c, hits, limit, false)
+	data := make([]searchJSON, len(hits))
 	var text strings.Builder
-	for _, hit := range data {
-		fmt.Fprintf(&text, "%s\t%d\t%s\n", hit.ID, hit.Matches, hit.Title)
+	for n, hit := range hits {
+		data[n] = searchJSON{issueSummary(hit.issue), len(hit.words)}
+		fmt.Fprintf(&text, "%s\t%d\t%s\n", hit.issue.ID, len(hit.words), hit.issue.Title)
 	}
 	return output{data, text.String()}, nil
+}
+
+// searchHit is an issue search found.
+type searchHit struct {
+	issue model.Issue
+	words []string // the query's words found in it
+	score float64
+}
+
+// titleWeight is how many times more a word counts when the issue's title has it.
+const titleWeight = 2
+
+// rankHits sorts hits best first, out of the number of issues searched. A hit's score adds up its words, each counted
+// by how rare it is, as the inverse document frequency log(1 + searched/issues with the word), and titleWeight times
+// over when the title has it. Between equal scores the newest issue comes first.
+func rankHits(hits []searchHit, searched int) {
+	issuesWith := map[string]int{}
+	for _, h := range hits {
+		for _, w := range h.words {
+			issuesWith[w]++
+		}
+	}
+	for n, h := range hits {
+		inTitle := words.Split(h.issue.Title)
+		for _, w := range h.words {
+			weight := math.Log(1 + float64(searched)/float64(issuesWith[w]))
+			if slices.Contains(inTitle, w) {
+				weight *= titleWeight
+			}
+			hits[n].score += weight
+		}
+	}
+	slices.SortFunc(hits, func(a, b searchHit) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), store.CompareIssues(b.issue, a.issue))
+	})
 }
 
 // owed reports whether the latest active decision among comments has no active result with a later at.
