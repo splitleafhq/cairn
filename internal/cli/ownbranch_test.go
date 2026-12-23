@@ -137,6 +137,74 @@ func TestInitOwnBranchAttach(t *testing.T) {
 	}
 }
 
+// A clone of one branch has no origin/cairn, so init --own-branch asks the remote. When the remote has the branch, init
+// refuses to start a second tracker and names the fetch that brings the first; after that fetch it attaches it. When
+// the remote does not answer, init says so and goes on.
+func TestInitOwnBranchUnfetched(t *testing.T) {
+	a := codeClone(t)
+	a.write("init", "--own-branch")
+	issueID := a.write("new", "from a")
+	a.git("-C", ".cairn", "push", "-q")
+	origin := filepath.Join(filepath.Dir(a.dir), "origin.git")
+	b := a.at(filepath.Join(filepath.Dir(a.dir), "b"))
+	a.git("clone", "-q", "--single-branch", origin, b.dir)
+
+	const fetch = "git fetch origin cairn:refs/remotes/origin/cairn"
+	b.wantError(1, "exists", "init", "--own-branch")
+	if _, _, errOut := b.run("init", "--own-branch"); !strings.Contains(errOut, fetch) {
+		t.Errorf("stderr %q does not name %q", errOut, fetch)
+	}
+	noCairn(t, b.dir)
+	if b.excludes("/.cairn") {
+		t.Error("a refused init wrote an exclude line")
+	}
+
+	b.git(strings.Fields(fetch)[1:]...)
+	b.write("init", "--own-branch")
+	if got := b.write("ls"); !strings.HasPrefix(got, issueID+"\t") {
+		t.Errorf("ls after the fetch %q, want %s first", got, issueID)
+	}
+
+	c := a.at(filepath.Join(filepath.Dir(a.dir), "c"))
+	a.git("clone", "-q", "--single-branch", origin, c.dir)
+	if err := os.Rename(origin, origin+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := c.run("init", "--own-branch")
+	if code != 0 || !strings.HasPrefix(out, "initialized ") || !strings.HasPrefix(errOut, "cairn: warning: ") {
+		t.Errorf("no answer from the remote: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// Commits in the tracker carry the identity that the code repository's own config sets, not the global one, in a new
+// tracker and in an attached one.
+func TestInitOwnBranchKeepsTheIdentity(t *testing.T) {
+	a := codeClone(t)
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		os.Unsetenv(k) // isolateGit restores them
+	}
+	global := filepath.Join(filepath.Dir(a.dir), "global")
+	if err := os.WriteFile(global, []byte("[user]\n\tname = test-global\n\temail = global@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	b := a.at(filepath.Join(filepath.Dir(a.dir), "b"))
+	for _, tr := range []*tracker{a, b} {
+		if tr == b {
+			a.git("-C", ".cairn", "push", "-q")
+			a.git("clone", "-q", filepath.Join(filepath.Dir(a.dir), "origin.git"), b.dir)
+		}
+		tr.git("config", "user.name", "test-persona")
+		tr.git("config", "user.email", "persona@example.com")
+		tr.write("init", "--own-branch")
+		tr.write("new", "issue"+filepath.Base(tr.dir))
+		const want = "test-persona <persona@example.com>\n"
+		if got := tr.git("-C", ".cairn", "log", "-1", "--format=%an <%ae>"); got != want {
+			t.Errorf("%s: the write's author %q, want %q", filepath.Base(tr.dir), got, want)
+		}
+	}
+}
+
 // A worktree outside the main checkout uses the main checkout's tracker, and init there, with or without
 // --own-branch, refuses to start another one and names the tracker that serves it.
 func TestOwnBranchWorktree(t *testing.T) {
