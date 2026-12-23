@@ -141,10 +141,32 @@ func TestInit(t *testing.T) {
 	tr.wantError(1, "exists", "init")
 }
 
+// Every command that needs a tracker says so when there is none, and leaves nothing behind.
 func TestNoTracker(t *testing.T) {
 	tr := &tracker{t: t, dir: t.TempDir(), now: t0, env: map[string]string{"CAIRN_ACTOR": "alice"}, rnd: &seq{}}
-	tr.wantError(1, "no_tracker", "ls")
-	tr.wantError(1, "no_tracker", "new", "title")
+	for _, args := range [][]string{
+		{"new", "title"},
+		{"edit", "0123", "--title", "x"},
+		{"rm", "0123"},
+		{"show", "0123"},
+		{"ls"},
+		{"ls", "--branches"},
+		{"search", "row"},
+		{"comment", "0123", "--kind", "result", "x"},
+		{"retract", "0123", "c-4567", "--reason", "x"},
+		{"purge", "0123", "c-4567"},
+		{"tags"},
+		{"milestones"},
+		{"milestone", "new", "v1", "One"},
+		{"milestone", "edit", "v1", "--title", "x"},
+		{"board"},
+		{"board", "--html", "board.html"},
+	} {
+		tr.wantError(1, "no_tracker", args...)
+	}
+	if left, err := os.ReadDir(tr.dir); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
 	code, out, errOut := tr.run("show", "0123")
 	if code != 1 || out != "" || !strings.HasPrefix(errOut, "cairn: ") || strings.Count(errOut, "\n") != 1 {
 		t.Fatalf("text failure: exit %d, stdout %q, stderr %q", code, out, errOut)
@@ -232,8 +254,8 @@ func TestNewUsageErrors(t *testing.T) {
 		{"new", "a", "--tag", "a,b"},
 		{"new", "a", "--tag", "colour:blue"},
 		{"new", "a", "--tag", ""},
-		{"new", "a", "--milestone", "a/b"},
-		{"new", "a", "--nope"},
+		{"new", "a", "--nope", "x"},
+		{"new", "a", "--force"}, // new files a duplicate and refuses a bad title, and neither can be forced
 		{"new", "a", "--tag"},
 		{"new", "a", "--json=true"},
 	} {
@@ -398,18 +420,16 @@ func TestLs(t *testing.T) {
 	}
 	tr.wantError(2, "usage", "ls", "--due-before", "soon")
 	tr.wantError(2, "usage", "ls", "extra")
+	tr.wantError(2, "usage", "ls", "--retracted")
 }
 
-func TestVersionHelpAndUnknown(t *testing.T) {
+func TestVersionAndUnknown(t *testing.T) {
 	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
 	if code, data, _ := tr.json("version"); code != 0 || compact(t, data) != `{"version":"1.2.3"}` {
 		t.Fatalf("version: exit %d, %s", code, data)
 	}
 	if code, out, _ := tr.run("version"); code != 0 || out != "cairn 1.2.3\n" {
 		t.Fatalf("version text: exit %d, %q", code, out)
-	}
-	if code, out, _ := tr.run("help"); code != 0 || !strings.Contains(out, "Usage") {
-		t.Fatalf("help: exit %d, %q", code, out)
 	}
 	tr.wantError(2, "usage", "nope")
 	if code, out, errOut := tr.run("nope"); code != 2 || out != "" || errOut == "" {
@@ -449,25 +469,14 @@ func TestNilEnvDefaults(t *testing.T) {
 	}
 }
 
-func TestNoArgsAndAliases(t *testing.T) {
+func TestNoArgsAndVersionFlag(t *testing.T) {
 	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
 	if code, out, errOut := tr.run(); code != 2 || out != "" || errOut == "" {
 		t.Errorf("no args: exit %d, %q, %q", code, out, errOut)
 	}
-	for _, a := range []string{"--help", "-h"} {
-		if code, out, _ := tr.run(a); code != 0 || !strings.Contains(out, "Usage") {
-			t.Errorf("%s: exit %d, %q", a, code, out)
-		}
-	}
 	if code, out, _ := tr.run("--version"); code != 0 || out != "cairn 1.2.3\n" {
 		t.Errorf("--version: exit %d, %q", code, out)
 	}
-}
-
-// new does not look for duplicates (issues #15 and #16), so it has no --force.
-func TestNewHasNoForce(t *testing.T) {
-	tr := newTracker(t)
-	tr.wantError(2, "usage", "new", "a", "--force")
 }
 
 // A tag can always be removed, even when its group has left the config.

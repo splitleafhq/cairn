@@ -174,6 +174,9 @@ func TestParseIssueErrors(t *testing.T) {
 		{"due: 2026-11-01", "due: 2026-11-01T00:00:00Z"},
 		{"created: 2026-10-17T19:00:00.000Z", "created: 2026-10-17"},
 		{"github: 123", "github: abc"},
+		// A list where a scalar goes is an error, never a value dropped in silence.
+		{"milestone: v0.4", "milestone: [v0.4]"},
+		{"status: in-progress", "status: [in-progress]"},
 	} {
 		src := strings.Replace(specIssue, c.old, c.new, 1)
 		if src == specIssue {
@@ -216,6 +219,9 @@ func TestParseCommentErrors(t *testing.T) {
 		{"at: 2026-10-17T19:20:00.000Z", "at: yesterday"},
 		{"retracted_at: 2026-10-17T20:00:00.500Z", "retracted_at: soon"},
 		{"disproved_by: c-ab12", "disproved_by: ab12"},
+		{"persona: skeptic", "persona: [skeptic]"},
+		{"source: export_test.go:42", "source: [export_test.go:42]"},
+		{"retracted_reason: the test was wrong", "retracted_reason: [x]"},
 	} {
 		src := strings.Replace(specComment, c.old, c.new, 1)
 		if src == specComment {
@@ -283,31 +289,16 @@ func TestConfigDefaults(t *testing.T) {
 	}
 }
 
-// dupe_text is retracted_match since step 9. A config that still has the old name keeps the line as an unknown key,
-// and retracted_match takes its default.
-func TestConfigDupeTextIsUnknown(t *testing.T) {
-	f, _ := split(t, "---\ndupe_text: 0.9\n---\n")
+// A key that Cairn doesn't know stays in the file, one that it knew once included: dupe_text is retracted_match now,
+// with no alias, and dupe_meaning went with the dupes command (issue #16).
+func TestConfigKeepsUnknownKeys(t *testing.T) {
+	f, _ := split(t, "---\ndupe_text: 0.9\ndupe_meaning: 0.85\n---\n")
 	c, err := ParseConfig(f)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if c.RetractedMatch != 0.6 || len(c.Extra) != 1 || c.Extra[0].Key != "dupe_text" || c.Extra[0].Value != "0.9" {
-		t.Fatalf("retracted_match %v, extra %+v", c.RetractedMatch, c.Extra)
-	}
-}
-
-// dupe_meaning went with the dupes command (issue #16). A config that still has it keeps the line as an unknown key.
-func TestConfigDupeMeaningIsUnknown(t *testing.T) {
-	f, _ := split(t, "---\ndupe_meaning: 0.85\n---\n")
-	c, err := ParseConfig(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(c.Extra) != 1 || c.Extra[0].Key != "dupe_meaning" || c.Extra[0].Value != "0.85" {
-		t.Fatalf("extra: %+v", c.Extra)
 	}
 	want := "---\nstatuses: [backlog, open, in-progress, done]\nclosed: [done]\narchived: [archived]\n" +
-		"tag_groups: [severity, effort, area]\nretracted_match: 0.6\ndupe_meaning: 0.85\n---\n"
+		"tag_groups: [severity, effort, area]\nretracted_match: 0.6\ndupe_text: 0.9\ndupe_meaning: 0.85\n---\n"
 	if out := join(t, c.Fields(), ""); out != want {
 		t.Fatalf("got\n%s", out)
 	}
@@ -327,7 +318,7 @@ func TestConfigOverrides(t *testing.T) {
 		t.Fatalf("got %+v", c)
 	}
 	for _, bad := range []string{"---\nretracted_match: high\n---\n", "---\nstatuses: open\n---\n",
-		"---\nclosed: done\n---\n", "---\narchived: old\n---\n"} {
+		"---\nclosed: done\n---\n", "---\narchived: old\n---\n", "---\ngithub_repo: [owner/name]\n---\n"} {
 		f, _ := split(t, bad)
 		if _, err := ParseConfig(f); err == nil {
 			t.Errorf("want an error for %q", bad)
@@ -360,31 +351,6 @@ func TestConfigCommit(t *testing.T) {
 		if _, err := ParseConfig(f); err == nil {
 			t.Errorf("commit: %s: want an error", bad)
 		}
-	}
-}
-
-// Every key is either a scalar or a list; the wrong shape is an error, never a silently dropped value.
-func TestParseRejectsWrongShape(t *testing.T) {
-	for _, c := range []struct{ old, new string }{
-		{"milestone: v0.4", "milestone: [v0.4]"},
-		{"status: in-progress", "status: [in-progress]"},
-	} {
-		if _, err := ParseIssue(split(t, strings.Replace(specIssue, c.old, c.new, 1))); err == nil {
-			t.Errorf("issue %q: want an error", c.new)
-		}
-	}
-	for _, c := range []struct{ old, new string }{
-		{"persona: skeptic", "persona: [skeptic]"},
-		{"source: export_test.go:42", "source: [export_test.go:42]"},
-		{"retracted_reason: the test was wrong", "retracted_reason: [x]"},
-	} {
-		if _, err := ParseComment(split(t, strings.Replace(specComment, c.old, c.new, 1))); err == nil {
-			t.Errorf("comment %q: want an error", c.new)
-		}
-	}
-	f, _ := split(t, "---\ngithub_repo: [owner/name]\n---\n")
-	if _, err := ParseConfig(f); err == nil {
-		t.Error("config github_repo list: want an error")
 	}
 }
 

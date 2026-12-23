@@ -341,9 +341,6 @@ func TestBranchesNeedGit(t *testing.T) {
 		t.Fatalf("show needs no git: exit %d, %s", code, errOut)
 	}
 	tr.wantError(1, "error", "ls", "--branches")
-
-	empty := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
-	empty.wantError(1, "no_tracker", "ls", "--branches")
 }
 
 // The tracker can sit below the repository's top folder. On macOS the temporary folder is reached through a

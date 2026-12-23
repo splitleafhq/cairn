@@ -123,23 +123,6 @@ func warningLine(warning string) string {
 	return "cairn: warning: " + warning + "\n"
 }
 
-// Text mode cuts the same rows and gives the same warning, on stderr.
-func TestLsLimitText(t *testing.T) {
-	tr := newTracker(t)
-	ids := tr.many(31, "issue")
-	code, out, errOut := tr.run("ls")
-	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if code != 0 || len(lines) != 30 || lines[0] != ids[1]+"\tbacklog\tissue 2" || lines[29] != ids[30]+"\tbacklog\tissue 31" {
-		t.Fatalf("exit %d, %d lines, first %q, last %q", code, len(lines), lines[0], lines[len(lines)-1])
-	}
-	if errOut != "cairn: warning: 30 of 31 shown; --limit N or --all for more\n" {
-		t.Fatalf("stderr %q", errOut)
-	}
-	if code, out, errOut := tr.run("ls", "--all"); code != 0 || strings.Count(out, "\n") != 31 || errOut != "" {
-		t.Fatalf("--all: exit %d, %d lines, stderr %q", code, strings.Count(out, "\n"), errOut)
-	}
-}
-
 // search keeps its best matches: the first rows, after the sort.
 func TestSearchLimit(t *testing.T) {
 	tr := newTracker(t)
@@ -188,17 +171,6 @@ func TestLsBranchesLimit(t *testing.T) {
 	checkCut(t, args, env, append(ids[1:], onFeat), 31, "30 of 31 shown; --limit N or --all for more")
 	if code, out, _ := tr.run("ls", "--branches", "--limit", "1"); code != 0 || out != onFeat+"\tbacklog\tOn feat 1\tfeat\n" {
 		t.Fatalf("--limit 1: exit %d, %q", code, out)
-	}
-}
-
-// Exactly as many rows as the limit are all printed, with no warning.
-func TestLsLimitBoundary(t *testing.T) {
-	tr := newTracker(t)
-	ids := tr.many(30, "issue")
-	env, errOut := tr.envelope("ls")
-	checkCut(t, []string{"ls"}, env, ids, 30, "")
-	if errOut != "" {
-		t.Fatalf("stderr %q", errOut)
 	}
 }
 

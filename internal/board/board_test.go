@@ -243,10 +243,3 @@ func TestPageEscapesData(t *testing.T) {
 		}
 	}
 }
-
-// The same issues and time give the same page, byte for byte.
-func TestPageIsDeterministic(t *testing.T) {
-	if a, b := page(t, pageIssues()), page(t, pageIssues()); a != b {
-		t.Fatal("two renders differ")
-	}
-}

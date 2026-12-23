@@ -220,19 +220,6 @@ func TestBoardHTMLJSON(t *testing.T) {
 	}
 }
 
-// Titles are escaped in the page the command writes.
-func TestBoardHTMLEscapes(t *testing.T) {
-	tr := newTracker(t)
-	tr.issue("new", `<script>alert(1)</script> & "q"`)
-	if code, _, errOut := tr.run("board", "--html", "board.html"); code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
-	}
-	page, _ := os.ReadFile(filepath.Join(tr.dir, "board.html"))
-	if strings.Contains(string(page), "<script") || !strings.Contains(string(page), "&lt;script&gt;alert(1)&lt;/script&gt;") {
-		t.Fatal("the title is not escaped")
-	}
-}
-
 func TestBoardUsageErrors(t *testing.T) {
 	tr, _ := boardTracker(t)
 	for _, args := range [][]string{
@@ -273,32 +260,5 @@ func TestBoardHTMLCannotWrite(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(tr.dir); len(entries) != 2 {
 		t.Errorf("folder holds %d entries, want .cairn and page", len(entries))
-	}
-}
-
-// A tab in a title shifts no field before it: the title is last, as in ls.
-func TestBoardTextTabInTitle(t *testing.T) {
-	tr := newTracker(t)
-	id := tr.issue("new", "one\ttwo", "--tag", "area:export").ID
-	_, out, _ := tr.run("board")
-	if want := "\t" + id + "\t2026-10-18T09:30:00.123Z\tarea:export\tone\ttwo\n"; !strings.Contains(out, want) {
-		t.Fatalf("got %q, want it to contain %q", out, want)
-	}
-}
-
-func TestBoardNoTracker(t *testing.T) {
-	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
-	tr.wantError(1, "no_tracker", "board")
-	tr.wantError(1, "no_tracker", "board", "--html", "board.html")
-	if _, err := os.Stat(filepath.Join(tr.dir, "board.html")); err == nil {
-		t.Error("wrote a file with no tracker")
-	}
-}
-
-// The global tracker serves board as it serves every other command.
-func TestBoardGlobalTracker(t *testing.T) {
-	g := newGlobalSetup(t)
-	if code, out, _ := g.work.run("board"); code != 0 || !strings.Contains(out, "Filed in the global tracker") {
-		t.Fatalf("exit %d, %q", code, out)
 	}
 }

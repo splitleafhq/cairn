@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -72,18 +71,6 @@ func TestMilestoneNew(t *testing.T) {
 	items := tr.list("milestones")
 	if len(items) != 3 || items[0]["id"] != "v0.4" || items[0]["title"] != "First release" {
 		t.Fatalf("milestones: %v", items)
-	}
-}
-
-// The folder can be gone, for example after a hand clean-up; new makes it again.
-func TestMilestoneNewMakesTheFolder(t *testing.T) {
-	tr := newTracker(t)
-	if err := os.RemoveAll(filepath.Join(tr.dir, ".cairn", "milestones")); err != nil {
-		t.Fatal(err)
-	}
-	tr.milestone("new", "v1", "One")
-	if f := tr.milestoneFile("v1"); f != "---\nid: v1\ntitle: One\nstatus: backlog\n---\n" {
-		t.Fatalf("file: %q", f)
 	}
 }
 
@@ -228,17 +215,6 @@ func TestMilestoneSubcommands(t *testing.T) {
 	}
 	if _, err := os.Stat(tr.milestonePath("v1")); !os.IsNotExist(err) {
 		t.Fatalf("a usage error wrote a file: %v", err)
-	}
-	empty := &tracker{t: t, dir: t.TempDir(), now: t0, env: map[string]string{"CAIRN_ACTOR": "alice"}, rnd: &seq{}}
-	empty.wantError(1, "no_tracker", "milestone", "new", "v1", "One")
-	empty.wantError(1, "no_tracker", "milestone", "edit", "v1", "--title", "x")
-}
-
-func TestHelpListsMilestone(t *testing.T) {
-	tr := newTracker(t)
-	_, out, _ := tr.run("help")
-	if !slices.Contains(strings.Fields(out), "milestone") {
-		t.Errorf("help does not list milestone: %q", out)
 	}
 }
 

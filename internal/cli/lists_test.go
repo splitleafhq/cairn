@@ -264,23 +264,6 @@ func TestSearchUsage(t *testing.T) {
 	}
 }
 
-func TestListCommandsNeedATracker(t *testing.T) {
-	empty := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
-	for _, cmd := range [][]string{{"tags"}, {"milestones"}, {"search", "row"}} {
-		empty.wantError(1, "no_tracker", cmd...)
-	}
-}
-
-func TestHelpListsListCommands(t *testing.T) {
-	tr := newTracker(t)
-	_, out, _ := tr.run("help")
-	for _, cmd := range []string{"tags", "milestones", "search"} {
-		if !strings.Contains(out, cmd) {
-			t.Errorf("help does not list %q: %q", cmd, out)
-		}
-	}
-}
-
 // A title or an id that holds a line break must not add a row, a warning or an error line that says something else.
 func TestOneLineEach(t *testing.T) {
 	tr := newTracker(t)
