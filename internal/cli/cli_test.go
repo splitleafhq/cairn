@@ -318,6 +318,18 @@ func TestConfigStatuses(t *testing.T) {
 	}
 }
 
+// The config's tag_groups replace the default ones, for new and for edit.
+func TestConfigTagGroups(t *testing.T) {
+	tr := newTracker(t)
+	tr.writeConfig("---\ntag_groups: [kind]\n---\n")
+	id := tr.issue("new", "a", "--tag", "kind:bug").ID
+	if i := tr.issue("edit", id, "--tag", "+kind:docs"); !reflect.DeepEqual(i.Tags, []string{"kind:bug", "kind:docs"}) {
+		t.Errorf("got %q", i.Tags)
+	}
+	tr.wantError(2, "usage", "new", "b", "--tag", "severity:high")
+	tr.wantError(2, "usage", "edit", id, "--tag", "severity:high")
+}
+
 func TestRm(t *testing.T) {
 	tr := newTracker(t)
 	tr.issue("new", "a")

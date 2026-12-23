@@ -1,13 +1,11 @@
 package store
 
 import (
-	"bytes"
-	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -50,23 +48,26 @@ func TestWriteFileAtomicIntoFolderPathFails(t *testing.T) {
 	assertOnly(t, dir, "sub")
 }
 
-func TestWriteFileAtomicConcurrentWritersNeverTear(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "a.md")
-	var wg sync.WaitGroup
-	for i := range 20 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			_ = WriteFileAtomic(p, bytes.Repeat([]byte(fmt.Sprint(i%10)), 4096), 0o644)
-		}(i)
+// A write replaces the file and never writes into it, so a reader that has the old file open still reads all of it.
+func TestWriteFileAtomicLeavesTheOldFileWhole(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an open file can't be replaced")
 	}
-	wg.Wait()
-	b, _ := os.ReadFile(p)
-	if len(b) != 4096 || strings.Count(string(b), string(b[:1])) != 4096 {
-		t.Fatalf("torn write: %d bytes", len(b))
+	p := filepath.Join(t.TempDir(), "a.md")
+	if err := WriteFileAtomic(p, []byte("the old text"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	assertOnly(t, dir, "a.md")
+	old, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if err := WriteFileAtomic(p, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(old); err != nil || string(got) != "the old text" {
+		t.Errorf("a reader of the old file got %q, %v", got, err)
+	}
 }
 
 func assertOnly(t *testing.T, dir string, names ...string) {

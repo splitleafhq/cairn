@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -94,5 +95,24 @@ func TestReadersSkipARemovedIssue(t *testing.T) {
 				t.Errorf("%q: %q, want %q", args, got, want)
 			}
 		})
+	}
+}
+
+// Only a comment that is gone is left out. One that can't be read stops search and ls --owed with an error that names
+// the file, so an issue never drops out of the results unseen.
+func TestReadersFailOnABrokenComment(t *testing.T) {
+	tr := newTracker(t)
+	ids := tr.many(2, "issue")
+	for _, id := range ids {
+		tr.write("comment", id, "a choice", "--kind", "decision")
+	}
+	broken := filepath.Join(tr.dir, ".cairn", "issues", ids[0], "c-zzzz.md")
+	if err := os.WriteFile(broken, []byte("not frontmatter\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"search", "issue"}, {"ls", "--owed"}} {
+		if code, out, errOut := tr.run(args...); code != 1 || out != "" || !strings.Contains(errOut, broken) {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want an error that names %s", args, code, out, errOut, broken)
+		}
 	}
 }

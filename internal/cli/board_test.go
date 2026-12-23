@@ -187,6 +187,29 @@ func TestBoardHTMLFile(t *testing.T) {
 	}
 }
 
+// A link at the page's name is replaced by the page, and the file it points to stays as it was.
+func TestBoardHTMLReplacesALink(t *testing.T) {
+	tr, _ := boardTracker(t)
+	page, target := filepath.Join(tr.dir, "board.html"), filepath.Join(tr.dir, "target")
+	if err := os.WriteFile(target, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, page); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if code, _, errOut := tr.run("board", "--html", "board.html"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "keep" {
+		t.Errorf("the link's target changed: %d bytes, %v", len(got), err)
+	}
+	if fi, err := os.Lstat(page); err != nil {
+		t.Error(err)
+	} else if !fi.Mode().IsRegular() {
+		t.Errorf("the page is %v, want a file of its own", fi.Mode())
+	}
+}
+
 // With --json, board --html says which file it wrote and for how many issues.
 func TestBoardHTMLJSON(t *testing.T) {
 	tr, _ := boardTracker(t)

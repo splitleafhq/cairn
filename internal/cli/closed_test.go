@@ -144,6 +144,21 @@ func TestShowArchived(t *testing.T) {
 	}
 }
 
+// tags and milestones count every issue, closed and archived ones included.
+func TestCountsTakeEveryIssue(t *testing.T) {
+	tr := newTracker(t)
+	tr.writeConfig(archivedConfig)
+	for _, id := range tr.statuses("open", "done", "archived") {
+		tr.issue("edit", id, "--tag", "area:x", "--milestone", "v1")
+	}
+	if code, out, _ := tr.run("tags"); code != 0 || out != "area:x\t3\n" {
+		t.Errorf("tags: exit %d, %q", code, out)
+	}
+	if code, out, _ := tr.run("milestones"); code != 0 || out != "v1\t\t3\t\n" {
+		t.Errorf("milestones: exit %d, %q", code, out)
+	}
+}
+
 // ls --branches hides a branch's closed and archived versions as it hides the checkout's.
 func TestLsBranchesHidesClosed(t *testing.T) {
 	tr := gitTracker(t, "main", ".")

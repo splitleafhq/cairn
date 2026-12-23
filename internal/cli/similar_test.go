@@ -16,6 +16,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/splitleafhq/cairn/internal/model"
+	"github.com/splitleafhq/cairn/internal/store"
 )
 
 // embedServer stands in for an OpenAI-compatible /v1/embeddings endpoint. It answers with the vector listed for
@@ -185,6 +188,36 @@ func TestNewListsSimilarByMeaning(t *testing.T) {
 	}
 }
 
+// The endpoint gets at most 64 titles in one request, and a title in a later request still gets its own vector.
+func TestNewFetchesVectorsInBatches(t *testing.T) {
+	srv := newEmbedServer(t, map[string][]float64{"Export drops final row": {1, 0, 0}, "title 5": {0.8, 0.6, 0},
+		"title 65": {0.96, 0.28, 0}})
+	tr := newTracker(t)
+	tr.setConfig("embeddings_url: " + srv.url() + "\n")
+	s, err := store.Find(tr.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range 67 {
+		i := model.Issue{ID: fmt.Sprintf("%04d", n), Title: fmt.Sprintf("title %d", n), Status: "open", Created: t0, Updated: t0}
+		if err := s.SaveIssue(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, got, warnings, _ := tr.filed("Export drops final row")
+	want := []string{
+		similarLine("0065", "title meaning", 0.96, "title 65"),
+		similarLine("0005", "title meaning", 0.80, "title 5"),
+		actionLine(got.ID, "0065", "0005"),
+	}
+	if code != 0 || !reflect.DeepEqual(warnings, want) {
+		t.Errorf("exit %d, warnings\ngot  %q\nwant %q", code, warnings, want)
+	}
+	if requests, inputs := srv.counts(); requests != 2 || inputs != 68 {
+		t.Errorf("%d titles in %d requests, want 68 in 2", inputs, requests)
+	}
+}
+
 // The last line of new names the similar issues, for a caller that keeps only that line of both streams, as
 // new "title" 2>&1 | tail -1 does. Standard output alone is still only the id.
 func TestNewNamesSimilarIssuesLast(t *testing.T) {
@@ -346,6 +379,23 @@ func TestNewCachesTitleVectors(t *testing.T) {
 		if strings.HasPrefix(w, "embeddings unavailable") {
 			t.Errorf("a damaged cache must not be an error: %q", warnings)
 		}
+	}
+}
+
+// edit --title keeps the new title when its vector can't be fetched, and a warning says so.
+func TestEditWarnsWhenTheVectorIsNotCached(t *testing.T) {
+	srv := newEmbedServer(t, nil)
+	srv.status = http.StatusBadGateway
+	tr := newTracker(t)
+	tr.setConfig("embeddings_url: " + srv.url() + "\n")
+	id := tr.seed("test-seed", "")
+	code, _, errOut := tr.run("edit", id, "--title", "test-renamed")
+	if code != 0 || strings.Count(errOut, "\n") != 1 ||
+		!strings.HasPrefix(errOut, "cairn: warning: title vector not cached: ") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if got := tr.issue("show", id); got.Title != "test-renamed" {
+		t.Errorf("title %q", got.Title)
 	}
 }
 
