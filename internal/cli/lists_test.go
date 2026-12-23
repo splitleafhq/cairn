@@ -173,6 +173,18 @@ func TestSearchBestFirst(t *testing.T) {
 		{"a rare word above a common one said many times", "portal page", []filed{
 			{"one", "The portal is slow."}, {"two", "page page page page page page"},
 			{"three", "page"}, {"four", "page"}, {"five", "page"}}, []int{0, 1, 4, 3, 2}},
+		// Each of the next cases comes out in another order with one of BM25's constants or its rarity changed.
+		{"a title alone above a title and a body", "portal", []filed{{"portal", ""}, {"portal", "portal"}}, []int{0, 1}},
+		{"a title counts twice, not more", "portal", []filed{
+			{"portal", "the is slow"}, {"two", "portal portal"}}, []int{1, 0}},
+		{"two words once above one word twice", "portal page", []filed{
+			{"one", "portal page"}, {"two", "portal portal"}, {"three", "page"}, {"four", "page"}}, []int{0, 1, 3, 2}},
+		{"a rare word in a longer text above a common one twice", "portal page", []filed{
+			{"one", "page page"}, {"two", "portal the is"}, {"three", "page"}}, []int{1, 0, 2}},
+		{"an issue without words counts among those searched", "portal", []filed{
+			{"one", "portal"}, {"two", "portal portal is slow"}, {"!!!", ""}}, []int{0, 1}},
+		{"the newest of equals that say equally rare words as often, but not the same ones", "alpha beta gamma", []filed{
+			{"one", "alpha beta gamma gamma gamma"}, {"two", "alpha beta beta beta gamma"}}, []int{1, 0}},
 		{"a match above a long issue with one of the words", "phone view of jobs", []filed{
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},

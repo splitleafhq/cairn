@@ -212,10 +212,10 @@ func runSearch(c *call) (output, error) {
 // searchDoc is an issue as search ranks it.
 type searchDoc struct {
 	issue   model.Issue
-	length  int   // how many words its text has, 0 when it was removed before it was read
-	counts  []int // how many times it has each term of the query, each one in the title counted titleWeight times
+	length  int   // how many words its text has
+	counts  []int // how many times it has each term, each one in the title titleWeight times; nil when it was not read
 	matches int   // how many of the terms it has
-	score   float64
+	score   int
 }
 
 // The constants of BM25, as SQLite's FTS5 has them, and the title's weight.
@@ -223,6 +223,7 @@ const (
 	k1          = 1.2  // how fast a term said again stops adding to the score
 	b           = 0.75 // how much a long text counts against an issue
 	titleWeight = 2
+	scoreUnit   = 1e6 // scores are whole millionths, so equal ones stay equal in whatever order they add up
 )
 
 func newSearchDoc(i model.Issue, comments []model.Comment, terms []string) searchDoc {
@@ -244,7 +245,7 @@ func rank(docs []searchDoc, terms int) []searchDoc {
 	searched, length := 0, 0
 	docsWith := make([]int, terms)
 	for _, d := range docs {
-		if d.length == 0 {
+		if d.counts == nil {
 			continue
 		}
 		searched++
@@ -261,7 +262,7 @@ func rank(docs []searchDoc, terms int) []searchDoc {
 		for t, n := range d.counts {
 			with := float64(docsWith[t])
 			rarity := math.Log(1 + (float64(searched)-with+0.5)/(with+0.5))
-			hits[h].score += rarity * float64(n) * (k1 + 1) / (float64(n) + norm)
+			hits[h].score += int(math.Round(scoreUnit * rarity * float64(n) * (k1 + 1) / (float64(n) + norm)))
 		}
 	}
 	slices.SortFunc(hits, func(a, b searchDoc) int {

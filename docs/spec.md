@@ -258,7 +258,8 @@ An agent with only the binary learns these from `cairn help`:
 - `search` scans titles, bodies and active comments for the words given, and lists the likeliest issue first:
   - The order is by [BM25](https://www.sqlite.org/fts5.html#the_bm25_function), with the constants SQLite's FTS5 uses
     (k1 = 1.2, b = 0.75). A word counts more the rarer it is among the issues searched, the more often the issue says it,
-    though each time adds less, and the shorter the issue's text is.
+    though each time adds less, and the shorter the issue's text is. Its rarity is log(1 + (N - n + 0.5) / (n + 0.5)),
+    for N issues searched and n with the word, so even a word that every issue has adds a little.
   - A word in the issue's title counts twice.
   - Between equal scores, the newest issue comes first.
   - The number it prints is how many of the words match, not the score.
