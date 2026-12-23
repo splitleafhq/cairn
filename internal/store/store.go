@@ -92,50 +92,45 @@ func Find(start string) (*Store, error) {
 	}
 }
 
-// trackerAt is the tracker in dir itself, or ErrNoTracker when dir/.cairn is missing, a file, or a folder that holds no
-// tracker: no config.yml, no ".git", no issue and no milestone. Git leaves such a folder behind when it takes a tracker
-// away with its branch, with what it ignores there, as the write lock's file, and the folders those are in.
+// trackerAt is the tracker in dir itself, or ErrNoTracker when dir/.cairn is missing, a file, or a leftover: a folder
+// with no config.yml, no ".git", and no file in its issues and milestones folders but ones whose names start with ".",
+// which are never an issue's, a comment's or a milestone's. Git leaves such a folder behind when it takes a tracker away
+// with its branch.
 func trackerAt(dir string) (*Store, error) {
 	s := &Store{Dir: filepath.Join(dir, DirName)}
-	fi, err := os.Stat(s.Dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		if _, linkErr := os.Lstat(s.Dir); linkErr == nil {
-			return nil, err // a link to nothing
-		}
+	if _, err := os.Lstat(s.Dir); errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNoTracker
 	}
+	fi, err := os.Stat(s.Dir) // an error for a link to nothing
 	if err != nil {
 		return nil, err
 	}
 	if !fi.IsDir() {
 		return nil, ErrNoTracker
 	}
-	for _, name := range []string{ConfigFile, gitName} {
-		if _, err := os.Lstat(filepath.Join(s.Dir, name)); err == nil {
-			return s, nil
-		} else if !errors.Is(err, fs.ErrNotExist) {
+	found := false
+	for _, name := range []string{ConfigFile, gitName, IssuesDir, milestonesDir} {
+		err := filepath.WalkDir(filepath.Join(s.Dir, name), func(p string, e fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if name == gitName || !e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if err != nil {
 			return nil, err
 		}
-	}
-	issueIDs, err := s.issueIDs()
-	if err != nil {
-		return nil, err
-	}
-	for _, issueID := range issueIDs {
-		if err := s.checkIssue(issueID); err == nil {
+		if found {
 			return s, nil
-		} else if !errors.Is(err, ErrNotFound) {
-			return nil, err
 		}
 	}
-	milestones, err := s.MilestoneIDs()
-	if err != nil {
-		return nil, err
-	}
-	if len(milestones) == 0 {
-		return nil, ErrNoTracker
-	}
-	return s, nil
+	return nil, ErrNoTracker
 }
 
 // UserConfigFile is the user config file's path in the user's config folder.
@@ -297,8 +292,9 @@ func (s *Store) Config() (model.Config, error) {
 	fields, _, err := readDoc(filepath.Join(s.Dir, ConfigFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		if s.OwnBranch() {
-			return model.Config{}, fmt.Errorf("%s is missing; git -C %q checkout -- %s brings it back",
-				filepath.Join(s.Dir, ConfigFile), s.Dir, ConfigFile)
+			quoted := "'" + strings.ReplaceAll(s.Dir, "'", `'\''`) + "'" // for a shell
+			return model.Config{}, fmt.Errorf("%s is missing; to bring it back, run: git -C %s checkout -- %s",
+				filepath.Join(s.Dir, ConfigFile), quoted, ConfigFile)
 		}
 		return model.DefaultConfig(), nil
 	}

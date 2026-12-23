@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 
 	"github.com/splitleafhq/cairn/internal/cli"
@@ -24,9 +23,6 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	dir, err := os.Getwd()
-	if err == nil {
-		dir, err = filepath.EvalSymlinks(dir) // Getwd can name a link's own path, and the walk up needs the real parents
-	}
 	if err != nil {
 		fmt.Fprintln(stderr, "cairn:", err)
 		return cli.ExitError

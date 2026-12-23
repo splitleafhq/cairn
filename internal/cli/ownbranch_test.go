@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -531,8 +532,8 @@ func TestInitNamesALeftover(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"init"}, {"init", "--own-branch"}} {
-		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "holds no tracker") {
-			t.Errorf("%q: exit %d, %q, want an error that says .cairn holds no tracker", args, code, errOut)
+		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "Move it away") {
+			t.Errorf("%q: exit %d, %q, want an error that says to move .cairn away", args, code, errOut)
 		}
 	}
 }
@@ -555,23 +556,33 @@ func TestInitBesideAnUnreadableTracker(t *testing.T) {
 	noCairn(t, wt.dir)
 }
 
-// Checking out a code branch that holds a .cairn of its own and coming back takes the tracker's config.yml away. Then
-// every command stops, where the defaults would turn commit on write off without a word, and the git command that the
-// message names brings the file back.
+// Checking out a code branch that holds a .cairn of its own and coming back takes the tracker's config.yml away. Then a
+// command that reads the config stops, where the defaults would turn commit on write off without a word, and the command
+// that its message gives brings the file back, whatever the folder is called.
 func TestOwnBranchLostConfig(t *testing.T) {
-	tr := codeClone(t)
-	tr.write("init", "--own-branch")
-	id := tr.write("new", "Keep committing")
-	config := filepath.Join(tr.dir, ".cairn", "config.yml")
-	if err := os.Remove(config); err != nil {
+	isolateGit(t)
+	tr := &tracker{t: t, dir: filepath.Join(t.TempDir(), "it's $HOME"), now: t0,
+		env: map[string]string{"CAIRN_ACTOR": "alice"}, rnd: &seq{}}
+	if err := os.Mkdir(tr.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	tr.git("init", "-q")
+	tr.write("init", "--own-branch")
+	id := tr.write("new", "Keep committing")
+	if err := os.Remove(filepath.Join(tr.dir, ".cairn", "config.yml")); err != nil {
+		t.Fatal(err)
+	}
+	var command string
 	for _, args := range [][]string{{"new", "Add another"}, {"edit", id, "--tag", "x"}, {"ls"}} {
-		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "checkout -- config.yml") {
-			t.Errorf("%q: exit %d, %q, want an error that names git checkout", args, code, errOut)
+		code, _, errOut := tr.run(args...)
+		var ok bool
+		if _, command, ok = strings.Cut(errOut, "run: "); code != 1 || !ok {
+			t.Fatalf("%q: exit %d, %q, want an error with a command to run", args, code, errOut)
 		}
 	}
-	tr.git("-C", ".cairn", "checkout", "--", "config.yml")
+	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v, %s", command, err, out)
+	}
 	id = tr.write("new", "Add another")
 	if got := tr.git("-C", ".cairn", "log", "-1", "--format=%s"); got != "chore(cairn): new "+id+" (by alice)\n" {
 		t.Errorf("the write after it: last commit %q", got)

@@ -179,13 +179,13 @@ func TestFindSkipsALeftover(t *testing.T) {
 		}
 	}
 	for _, name := range []string{".cairn-tmp-lock", ".index/titles/x", "issues/.DS_Store", "milestones/.DS_Store",
-		"issues/7f3k/notes.txt"} {
+		"issues/7f3k/.cairn-tmp-1"} {
 		write(name)
 	}
 	if got, err := Find(dir); err != nil || got.Dir != above.Dir {
 		t.Fatalf("a leftover: got %v, %v; want %s", got, err, above.Dir)
 	}
-	for _, name := range []string{"config.yml", "issues/7f3k/issue.md", "milestones/v0.4.md"} {
+	for _, name := range []string{"config.yml", "issues/7f3k/issue.md", "issues/7f3k/c-0001.md", "milestones/v0.4.md"} {
 		write(name)
 		if got, err := Find(dir); err != nil || got.Dir != left {
 			t.Errorf("with %s: got %v, %v; want %s", name, got, err, left)
@@ -193,6 +193,13 @@ func TestFindSkipsALeftover(t *testing.T) {
 		if err := os.Remove(filepath.Join(left, name)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// What a link in it leads to can't always be told, so it counts.
+	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(left, "issues", "89ab")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if got, err := Find(dir); err != nil || got.Dir != left {
+		t.Errorf("with a linked issue folder: got %v, %v; want %s", got, err, left)
 	}
 }
 
