@@ -385,12 +385,17 @@ them. The spec said "no lock and no queue" until that was seen in use; it was.
 - `new` and `edit --title` commit and release the lock before they ask the embeddings endpoint.
 - A write gives up after 30 seconds with nothing changed. Going on without the lock would bring back the lost edits,
   and waiting for ever would hang every session behind one stuck hook.
+- Git's automatic clean-up stays in the foreground, under the lock. In git 2.54.0 the background one doesn't hold its own
+  lock (fixed in 2.55.0): on a copy of a real tracker, 70 writes in a row by one writer started about 50 repacks on top
+  of each other and lost commits in 3 of 5 runs. `gc.auto=0` doesn't stop it in that version, and
+  `maintenance.auto=false` would, but then nothing ever packs the objects that every write adds.
 - `internal/store/lock.go` holds it. Windows has none: the standard library has no file lock there, and a dependency
   for it isn't worth one.
 
 The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Lock`.
 
 Drafter edits:
+- internal/cli/branches.go
 - internal/cli/cli.go
 - internal/cli/issues.go
 - internal/store/lock.go

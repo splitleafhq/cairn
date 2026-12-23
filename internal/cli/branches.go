@@ -38,6 +38,10 @@ const (
 	noMergeBase  = 1                   // git merge-base's exit status when two commits share no history
 )
 
+// foreground is the setting that makes a commit wait for the clean-up it starts, so the write lock covers that too: in
+// the background, git 2.54.0 runs several at once, and they lose commits.
+const foreground = "maintenance.autoDetach=false"
+
 // fallbackDefaults are the default branch's names when origin/HEAD names no local branch, in order.
 var fallbackDefaults = []string{"main", "master"}
 
@@ -250,7 +254,7 @@ var pathspecEnv = []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_N
 // run runs git with args and returns what it prints on stdout. A failure is an error that holds git's stderr on one
 // line, and unwraps to the *exec.ExitError when git ran.
 func (g gitRepo) run(args ...string) ([]byte, error) {
-	cmd := exec.Command(gitCommand, args...)
+	cmd := exec.Command(gitCommand, append([]string{"-c", foreground}, args...)...)
 	cmd.Dir = g.dir
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
