@@ -92,7 +92,7 @@ func runNew(c *call) (output, error) {
 		return output{}, err
 	}
 	c.wroteIssue(s, i.ID)
-	c.warnSimilar(s, cfg, i)
+	c.then = func() { c.warnSimilar(s, cfg, i) }
 	return output{issueData(i), i.ID + "\n"}, nil
 }
 
@@ -159,7 +159,7 @@ func runEdit(c *call) (output, error) {
 	}
 	c.wroteIssue(s, i.ID)
 	if retitled {
-		c.keepTitle(s, cfg, i.Title)
+		c.then = func() { c.keepTitle(s, cfg, i.Title) }
 	}
 	return output{issueData(i), i.ID + "\n"}, nil
 }

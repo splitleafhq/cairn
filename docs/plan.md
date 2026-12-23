@@ -376,6 +376,35 @@ Read-only context:
 - internal/cli/similar_test.go
 - internal/model/model_test.go
 
+## Step 16: write lock
+Several agent sessions write to one tracker at the same moment. Without a lock, writes met on git's index lock and were
+left uncommitted, where only a later write to the same issue picked them up, and two edits of one issue lost one of
+them. The spec said "no lock and no queue" until that was seen in use; it was.
+- A write holds an OS file lock from before it reads the tracker until its commit is done. A lock around the git steps
+  alone, or a retry of them, keeps every commit but still loses edits.
+- `new` and `edit --title` commit and release the lock before they ask the embeddings endpoint.
+- A write gives up after 30 seconds with nothing changed. Going on without the lock would bring back the lost edits,
+  and waiting for ever would hang every session behind one stuck hook.
+- Git's automatic clean-up stays in the foreground, under the lock. In git 2.54.0 the background one doesn't hold its own
+  lock (fixed in 2.55.0): on a copy of a real tracker, 70 writes in a row by one writer started about 50 repacks on top
+  of each other and lost commits in 3 of 5 runs. `gc.auto=0` doesn't stop it in that version, and
+  `maintenance.auto=false` would, but then nothing ever packs the objects that every write adds.
+- `internal/store/lock.go` holds it. A system where the standard library has no `flock` (such as Windows, Solaris and
+  AIX) has no lock, and a dependency for it isn't worth one.
+
+The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Lock`.
+
+Drafter edits:
+- internal/cli/branches.go
+- internal/cli/cli.go
+- internal/cli/issues.go
+- internal/store/lock.go
+
+Read-only context:
+- docs/spec.md
+- internal/cli/lock_test.go
+- internal/store/lock_test.go
+
 ## Later, in this order
 1. `pull`, one way: GitHub issues and their comments become Cairn issues and comments.
 2. `push`.
