@@ -404,11 +404,11 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
   its remote, and one commit of its files. It never pushes: `git -C .cairn push` shares the writes, and
   `git -C .cairn pull --rebase` brings in other people's, with your own unpushed ones put after them.
 - A clone that follows one branch has no `origin/cairn` even when the remote has it, so before it makes a tracker it
-  asks the remote. When the branch is there, it stops and names the command that fetches it. The question never prompts
-  for a password and gives up after about 10 seconds; when it gets no answer, it warns and goes on, so a second tracker
-  is still possible then. A `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`, `GIT_ASKPASS` or `core.askPass` that you
-  have set is used as it is. Known gap: the `git clone` that attaches a tracker can still prompt for a password on a
-  terminal.
+  asks the remote. When the branch is there, it stops and names the command that fetches it. It gives up after about 10
+  seconds; when it gets no answer, it warns and goes on, so a second tracker is still possible then. For this question
+  git and ssh don't prompt for a password by themselves, but what you have set to answer them is used as it is and can
+  prompt: a `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`, `GIT_ASKPASS`, `core.askPass` or credential helper. Known
+  gap: the `git clone` that attaches a tracker can still prompt for a password on a terminal.
 - The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, in its
   file or in one it includes, so its commits have the same author. Settings of one worktree are not read.
 - Both forms of `init` make the tracker in a folder beside it, `.cairn-tmp-init-…`, and move it to `.cairn` when it is
