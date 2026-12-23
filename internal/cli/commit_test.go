@@ -389,6 +389,24 @@ func TestCommitIgnoredFiles(t *testing.T) {
 	if c.warnings != nil {
 		t.Errorf("warnings %q, want none", c.warnings)
 	}
+
+	// Nor is an issue that another writer has removed and committed, in a folder that is ignored by then.
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "issues/\n")
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	tr.git("commit", "-q", "-a", "-m", "removed")
+	c.commit("rm")
+	if c.warnings != nil {
+		t.Errorf("after a removal: warnings %q, want none", c.warnings)
+	}
+
+	// The name of an ignored milestone is taken as it is, and does not match another file that git has.
+	tr.write("milestone", "new", "v1", "One")
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "v*.md\n")
+	if _, _, errOut := tr.run("milestone", "new", "v*", "Any"); !strings.Contains(errOut, "not committed: ") {
+		t.Errorf("an ignored milestone: stderr %q, want a warning that it is not committed", errOut)
+	}
 }
 
 // A config that hides untracked files from git status does not hide a new comment that was not committed.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/splitleafhq/cairn/internal/store"
 )
@@ -26,6 +27,9 @@ const (
 
 // literal starts a pathspec that git takes as it is, so a "*" or "?" in a milestone id matches no other file.
 const literal = ":(literal)"
+
+// ignoredMark starts an ignored path's line in git status's output.
+const ignoredMark = "!! "
 
 // wroteIssue records that the write changed the issue issueID.
 func (c *call) wroteIssue(s *store.Store, issueID string) {
@@ -61,15 +65,14 @@ func (c *call) commit(command string) {
 	g := gitRepo{dir: w.store.Dir}
 	spec := literal + w.path
 	add := []string{"add", "-A", "--", spec}
-	written := exists(filepath.Join(w.store.Dir, w.file))
-	if written {
+	if exists(filepath.Join(w.store.Dir, w.file)) {
 		add = append(add, literal+w.file) // by name, since git skips an ignored file in a folder without an error
 	}
 	_, err = g.run(add...)
 	if err == nil {
 		_, err = g.run("commit", "-m", msg, "--", spec)
 	}
-	if err != nil && (written && g.ignored(w.file) || !g.clean(spec)) {
+	if err != nil && (g.ignored(w.file) || !g.clean(spec)) {
 		c.warn(notCommittedPrefix + err.Error())
 	}
 }
@@ -81,11 +84,11 @@ func (g gitRepo) clean(p string) bool {
 	return err == nil && len(out) == 0
 }
 
-// ignored reports whether the repository ignores the file p, by its own name or a folder's. git status lists nothing
-// there, but git add refuses it, so the write is left uncommitted.
+// ignored reports whether the file p is there and the repository ignores it, by its own name or a folder's. A plain git
+// status lists nothing there, but git add refuses it, so the write is left uncommitted.
 func (g gitRepo) ignored(p string) bool {
-	_, err := g.run("check-ignore", "-q", "--", p)
-	return err == nil
+	out, err := g.run("--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", literal+p)
+	return err == nil && strings.HasPrefix(string(out), ignoredMark)
 }
 
 // exists reports whether there is anything at p, a link to nothing included.
