@@ -281,6 +281,16 @@ func TestLoadComments(t *testing.T) {
 	if _, err := s.LoadComments("aaaa"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("a comment that does not parse: %v", err)
 	}
+	// An issue.md that is there but can't be read is an error, not a missing issue: search would leave it out unseen.
+	if err := os.Remove(filepath.Join(folder, "issue.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("issue.md", filepath.Join(folder, "issue.md")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if _, err := s.LoadComments("aaaa"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("an issue.md that can't be read: %v", err)
+	}
 }
 
 func TestListIssues(t *testing.T) {

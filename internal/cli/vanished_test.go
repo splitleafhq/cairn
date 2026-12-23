@@ -1,8 +1,9 @@
-//go:build unix
+//go:build darwin || dragonfly || freebsd || linux || netbsd || openbsd
 
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,7 +38,7 @@ func TestReadersSkipARemovedIssue(t *testing.T) {
 			if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 				t.Skip("no named pipes here:", err)
 			}
-			removed := make(chan error, 1)
+			removed, done := make(chan error, 1), make(chan struct{})
 			go func() {
 				w, err := os.OpenFile(pipe, os.O_WRONLY, 0) // returns once the command reads the pipe
 				if err == nil {
@@ -47,14 +48,29 @@ func TestReadersSkipARemovedIssue(t *testing.T) {
 				}
 				removed <- err
 			}()
-			env, _ := tr.envelope(args...)
+			var code int
+			var out, errOut string
+			go func() {
+				code, out, errOut = tr.run(append(args, "--json")...)
+				close(done)
+			}()
+			late := time.After(10 * time.Second)
 			select {
 			case err := <-removed:
 				if err != nil {
 					t.Fatal(err)
 				}
-			case <-time.After(10 * time.Second):
+			case <-late:
 				t.Fatal("the command never read the pipe")
+			}
+			select {
+			case <-done:
+			case <-late:
+				t.Fatal("the command hangs on the pipe")
+			}
+			var env map[string]any
+			if err := json.Unmarshal([]byte(out), &env); err != nil || code != 0 {
+				t.Fatalf("%q: exit %d, stdout %q, stderr %q", args, code, out, errOut)
 			}
 			got := rowIDs(t, env)
 			slices.Sort(got)
