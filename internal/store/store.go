@@ -684,6 +684,16 @@ func (s *Store) issueDir(issueID string) string {
 	return filepath.Join(s.Dir, IssuesDir, issueID)
 }
 
+// IssueFile is the file of issue issueID relative to the tracker's folder, with "/" between names as git writes them.
+func IssueFile(issueID string) string {
+	return path.Join(IssuesDir, issueID, issueFile)
+}
+
+// CommentFile is the file of comment commentID on issue issueID, as IssueFile gives an issue's.
+func CommentFile(issueID, commentID string) string {
+	return path.Join(IssuesDir, issueID, commentID+docExt)
+}
+
 // MilestoneFile is the file of milestone milestoneID relative to the tracker's folder, with "/" between names as git
 // takes them.
 func MilestoneFile(milestoneID string) string {

@@ -217,6 +217,8 @@ func showBranches(c *call, s *store.Store, issueID string) (output, error) {
 		versions = append(versions, branchVersion{issue: i, comments: comments})
 	case !errors.Is(err, store.ErrNotFound):
 		return output{}, err
+	case issueID == "": // which branchIssues takes for every issue
+		return output{}, noIssue(err, issueID)
 	}
 	onBranches, err := c.branchIssues(s, issueID)
 	if err != nil {

@@ -337,7 +337,8 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
   Git works on the repository of the folder Cairn runs it in, whatever `GIT_DIR` and the like say, so a write from a
   hook or an alias of the code repository still commits where the tracker is.
 - `ls --branches` and `show --branches` add what active branches committed. The default branch is the one
-  `origin/HEAD` names, else `main`, else `master`. An active branch is a local branch, in any worktree, that:
+  `origin/HEAD` names, whether or not there is a local branch of that name, else `main`, else `master`. An active
+  branch is a local branch, in any worktree, that:
   - is not the default branch or the branch checked out here;
   - shares history with the default branch, and is not yet merged into it;
   - has a last commit less than 14 days old;
