@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/splitleafhq/cairn/internal/store"
 )
@@ -20,7 +23,19 @@ const (
 	excludeLine  = "/" + store.DirName // the code repository's ignore line for the tracker's folder
 	excludePath  = "info/exclude"      // where the code repository keeps ignore lines it does not commit
 	initMessage  = commitPrefix + "init"
+
+	// fetchOrigin brings origin/cairn into a clone that follows other branches only.
+	fetchOrigin = "git fetch " + originName + " " + ownBranch + ":" + originRef
 )
+
+// originWait is how long init --own-branch waits for origin to say whether it has the branch. A test shortens it.
+var originWait = 10 * time.Second
+
+// identityKeys are the settings that name the author of a commit.
+var identityKeys = []string{"user.name", "user.email"}
+
+// notSet is git config --get's exit status for a setting that is not there.
+const notSet = 1
 
 // The modes of the exclude file and its folder when init makes them.
 const (
@@ -78,48 +93,125 @@ func (c *call) initOwnBranch() (output, error) {
 		return output{}, fmt.Errorf("init --%s runs in the main checkout, not in a linked worktree", flagOwnBranch)
 	}
 	attach := g.holdsTracker()
-	if _, err := g.run("rev-parse", "-q", "--verify", originRef); err == nil && !attach {
+	_, err = g.run("rev-parse", "-q", "--verify", originRef)
+	fetched := err == nil
+	if fetched && !attach {
 		return output{}, fmt.Errorf("%s is not a tracker: it has no %s at its top", originBranch, store.ConfigFile)
 	}
 	url := ""
 	if out, err := g.run("remote", "get-url", originName); err == nil {
 		url = strings.TrimSuffix(string(out), "\n")
 	}
+	if url != "" && !fetched {
+		if err := c.refuseUnfetched(g); err != nil {
+			return output{}, err
+		}
+	}
 	if !filepath.IsAbs(exclude) {
 		exclude = filepath.Join(c.env.Dir, exclude)
 	}
-	if err := addExclude(exclude); err != nil {
+	added, err := addExclude(exclude)
+	if err != nil {
 		return output{}, err
 	}
 	dir := filepath.Join(c.env.Dir, store.DirName)
+	text := "initialized " + dir + " on branch " + ownBranch + "\n"
 	if attach {
-		if _, err := g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, dir); err != nil {
-			return output{}, err
-		}
-		return output{initJSON{Dir: dir, Branch: ownBranch}, "attached " + dir + " to " + originBranch + "\n"}, nil
+		text = "attached " + dir + " to " + originBranch + "\n"
 	}
-	s, err := store.Init(c.env.Dir)
+	err = store.Place(c.env.Dir, func(temp string) error {
+		t := gitRepo{dir: filepath.Join(temp, store.DirName)}
+		if attach {
+			if _, err := g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, t.dir); err != nil {
+				return err
+			}
+			return g.copyIdentity(t)
+		}
+		if err := setUpOwnBranch(temp, url); err != nil {
+			return err
+		}
+		if err := g.copyIdentity(t); err != nil {
+			return err
+		}
+		_, err := t.run("add", "-A")
+		if err == nil {
+			_, err = t.run("commit", "-q", "-m", initMessage)
+		}
+		if err != nil {
+			c.warn(notCommittedPrefix + err.Error())
+		}
+		return nil
+	})
 	if err != nil {
+		// A plain tracker, one that another init made meanwhile or one made later, must not be ignored.
+		if s := (&store.Store{Dir: dir}); added && !s.OwnBranch() {
+			err = errors.Join(err, dropExclude(exclude))
+		}
 		return output{}, err
 	}
-	// A tracker left half made would block the next init, so a failed setup removes it.
-	if err := setUpOwnBranch(s, url); err != nil {
-		return output{}, errors.Join(err, os.RemoveAll(s.Dir))
-	}
-	t := gitRepo{dir: s.Dir}
-	_, err = t.run("add", "-A")
-	if err == nil {
-		_, err = t.run("commit", "-q", "-m", initMessage)
-	}
-	if err != nil {
-		c.warn(notCommittedPrefix + err.Error())
-	}
-	return output{initJSON{Dir: s.Dir, Branch: ownBranch}, "initialized " + s.Dir + " on branch " + ownBranch + "\n"}, nil
+	return output{initJSON{Dir: dir, Branch: ownBranch}, text}, nil
 }
 
-// setUpOwnBranch turns commit on write on in s and makes s's folder a git repository on ownBranch, with url, when it
-// is not empty, as its origin and the upstream of ownBranch.
-func setUpOwnBranch(s *store.Store, url string) error {
+// refuseUnfetched is "exists" when origin has the branch cairn, which g has no copy of: a tracker made here would be a
+// second one, and could not be pushed over the first. When origin does not answer in originWait, or only with a
+// password nobody is asked for, it warns and lets init go on.
+func (c *call) refuseUnfetched(g gitRepo) error {
+	asking := gitRepo{dir: g.dir, env: g.quiet(), limit: originWait}
+	out, err := asking.run("ls-remote", originName, headsPrefix+ownBranch)
+	if err != nil {
+		c.warn(fmt.Sprintf("not checked whether %s has a branch %s: %v", originName, ownBranch, err))
+		return nil
+	}
+	// git also lists a branch whose name only ends in the one asked for.
+	if slices.ContainsFunc(records(out, "\n"), func(line string) bool {
+		_, ref, _ := strings.Cut(line, "\t")
+		return ref == headsPrefix+ownBranch
+	}) {
+		return existsError(fmt.Sprintf("%s has a branch %s that this clone has not fetched: run %s, then cairn init --%s",
+			originName, ownBranch, fetchOrigin, flagOwnBranch))
+	}
+	return nil
+}
+
+// quiet is the environment in which git and ssh fail instead of asking a person, and in which the helper that git runs
+// for the network gives up by itself: stopping git does not stop it. What the user has set to answer for them stays:
+// git's own askpass program, and an ssh command, which then has to be quiet by itself.
+func (g gitRepo) quiet() []string {
+	seconds := fmt.Sprint(int(originWait.Seconds()))
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "SSH_ASKPASS=",
+		"GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=" + seconds}
+	_, err := g.run("config", "--get", "core.sshCommand")
+	if err != nil && os.Getenv("GIT_SSH_COMMAND") == "" && os.Getenv("GIT_SSH") == "" {
+		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout="+seconds)
+	}
+	return env
+}
+
+// copyIdentity gives the repository to the author that g's own config sets, in its file or in one it includes, so
+// commits in both are by the same one.
+func (g gitRepo) copyIdentity(to gitRepo) error {
+	for _, key := range identityKeys {
+		out, err := g.run("config", "--local", "--includes", "--get", key)
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == notSet {
+			continue // git's global config serves both
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := to.run("config", key, strings.TrimSuffix(string(out), "\n")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setUpOwnBranch makes a tracker in dir, with commit on write on, and its folder a git repository on ownBranch, with
+// url, when it is not empty, as its origin and the upstream of ownBranch.
+func setUpOwnBranch(dir, url string) error {
+	s, err := store.Init(dir)
+	if err != nil {
+		return err
+	}
 	cfg, err := s.Config()
 	if err != nil {
 		return err
@@ -143,16 +235,16 @@ func setUpOwnBranch(s *store.Store, url string) error {
 	return nil
 }
 
-// addExclude adds excludeLine to the exclude file at path, making the file and its folder when they are missing,
-// unless a line already says it.
-func addExclude(path string) error {
+// addExclude adds excludeLine to the exclude file at path, making the file and its folder when they are missing, and
+// reports whether it did: not when a line already says it.
+func addExclude(path string) (bool, error) {
 	text, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return false, err
 	}
 	for line := range strings.SplitSeq(string(text), "\n") {
 		if strings.TrimSpace(line) == excludeLine {
-			return nil
+			return false, nil
 		}
 	}
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
@@ -160,7 +252,19 @@ func addExclude(path string) error {
 	}
 	text = append(text, excludeLine+"\n"...)
 	if err := os.MkdirAll(filepath.Dir(path), excludeDirPerm); err != nil {
+		return false, err
+	}
+	return true, store.WriteFileAtomic(path, text, excludePerm)
+}
+
+// dropExclude takes out the line that addExclude added to the exclude file at path.
+func dropExclude(path string) error {
+	text, err := os.ReadFile(path)
+	if err != nil {
 		return err
 	}
-	return store.WriteFileAtomic(path, text, excludePerm)
+	lines := slices.DeleteFunc(strings.SplitAfter(string(text), "\n"), func(line string) bool {
+		return line == excludeLine+"\n"
+	})
+	return store.WriteFileAtomic(path, []byte(strings.Join(lines, "")), excludePerm)
 }

@@ -126,7 +126,8 @@ Release step:
 - CI runs `scripts/check.sh` on every pull request (the `test` job). This part landed before step 4, so every later pull request is checked.
 - `cairn version` reports the tag. It prints the main module's version as Go records it in the binary
   (`runtime/debug.ReadBuildInfo`), which is the tag for `go install …@v0.1.0`; `-ldflags` never run under `go install`.
-- `go install github.com/splitleafhq/cairn/cmd/cairn@v0.1.0` works, and the README says how to install and start.
+- `go install …/cmd/cairn@v0.1.0` works (under the module's old path, `github.com/seriouslysean/cairn`, which v0.1.0 to
+  v0.4.0 carry; `github.com/splitleafhq/cairn` starts at v0.5.0), and the README says how to install and start.
 - Tag `v0.1.0` on main, with a GitHub release whose notes list what works and what is not in it yet.
 
 ## Step 7: --branches
@@ -240,6 +241,8 @@ one with commit on write on. It never pushes.
 - `init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn` holds
   one, and not where a tracker on its own branch already serves the folder.
 - `--branches` adds nothing on such a tracker.
+- A clone of one branch has no `origin/cairn`, so `init --own-branch` asks the remote before it makes a tracker, and
+  never starts a second one unannounced.
 
 The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Find`. It was built before
 step 10: worktrees outside the repository, which several agent tools make, found no tracker at all.
@@ -347,9 +350,10 @@ template title, and no score threshold works, so `new` does not refuse. It files
   `similar issue <id> (title meaning 0.68): <title>`. Closed issues count, archived ones do not, a score of 0 is not
   listed, and the exit code is 0 whatever happens in the check. Titles only: bodies and tags pulled the hardest pair
   apart in the data.
-- When it lists any, a last warning names the undo with the new id: `if <id> is the same work as one of these: put
-  what <id> adds on that issue as evidence, then run: cairn rm <id>`. Agents act on a concrete next step more than on
-  a list, and the content moves before the issue goes.
+- When it lists any, a last warning names their ids and the undo with the new id: `if <id> is the same work as one of
+  the similar issues <ids>: put what <id> adds on that issue as evidence, then run: cairn rm <id>`. Agents act on a
+  concrete next step more than on a list, and the content moves before the issue goes. The ids are there because many
+  calls keep only the last line.
 - With `embeddings_url`, the score is the cosine similarity of title vectors from an OpenAI-compatible endpoint. The
   config gains `embeddings_model` and `embeddings_prompt`. Vectors are cached in `.cairn/.index/`, keyed by a hash of
   url, model, prompt and title. Without the URL, or when the call fails, the score is `words.Overlap`; a failure adds
@@ -375,6 +379,35 @@ Read-only context:
 - internal/cli/help_test.go
 - internal/cli/similar_test.go
 - internal/model/model_test.go
+
+## Step 16: write lock
+Several agent sessions write to one tracker at the same moment. Without a lock, writes met on git's index lock and were
+left uncommitted, where only a later write to the same issue picked them up, and two edits of one issue lost one of
+them. The spec said "no lock and no queue" until that was seen in use; it was.
+- A write holds an OS file lock from before it reads the tracker until its commit is done. A lock around the git steps
+  alone, or a retry of them, keeps every commit but still loses edits.
+- `new` and `edit --title` commit and release the lock before they ask the embeddings endpoint.
+- A write gives up after 30 seconds with nothing changed. Going on without the lock would bring back the lost edits,
+  and waiting for ever would hang every session behind one stuck hook.
+- Git's automatic clean-up stays in the foreground, under the lock. In git 2.54.0 the background one doesn't hold its own
+  lock (fixed in 2.55.0): on a copy of a real tracker, 70 writes in a row by one writer started about 50 repacks on top
+  of each other and lost commits in 3 of 5 runs. `gc.auto=0` doesn't stop it in that version, and
+  `maintenance.auto=false` would, but then nothing ever packs the objects that every write adds.
+- `internal/store/lock.go` holds it. A system where the standard library has no `flock` (such as Windows, Solaris and
+  AIX) has no lock, and a dependency for it isn't worth one.
+
+The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Lock`.
+
+Drafter edits:
+- internal/cli/branches.go
+- internal/cli/cli.go
+- internal/cli/issues.go
+- internal/store/lock.go
+
+Read-only context:
+- docs/spec.md
+- internal/cli/lock_test.go
+- internal/store/lock_test.go
 
 ## Later, in this order
 1. `pull`, one way: GitHub issues and their comments become Cairn issues and comments.

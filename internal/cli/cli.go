@@ -44,27 +44,35 @@
 // and model, once: no later write changes them, and an issue without them keeps "". comment records them the same way
 // on the comment, and retract records the actor as retracted_by; the other writes check the actor but store it nowhere.
 //
+// Write lock: writes to one tracker take turns. A write takes store.Lock before it reads the tracker and releases it
+// after its commit, so it never overwrites another write's change or meets another write in git. It waits its turn for
+// Env.LockWait, 30 seconds by default, and is then an "error" that says nothing was written. Commands that only read
+// take no lock, and what new and edit --title ask of the embeddings endpoint comes after the lock is released. On a
+// system where Go has no flock (such as Windows, Solaris and AIX) there is no lock: writes at the same moment run
+// together.
+//
 // Commit on write: when the config's commit is true, a write that succeeds commits what it changed, as it is on disk:
 // its issue's folder, issues/<id>, or for milestone new and milestone edit the milestone's file, milestones/<id>.md.
 // git runs in the tracker's folder, first "git add -A -- <path>", then "git commit -m <message> -- <path>", so nothing
 // else is staged or committed, and an earlier change to the same issue that was never committed goes in too. The
 // message is "chore(cairn): <command> <id> (by <actor>)", where command is new, edit, rm, comment, retract, purge,
-// milestone new or milestone edit, and id is the issue's or the milestone's. git's own config names the author, and
-// the repository's hooks run. Each git step runs once, so two writes at the same moment can collide on git's locks.
-// When git fails (no git, no repository, another writer's lock, a hook), or config.yml cannot be read after a write
-// that did not need it, the write stands and the command still succeeds, with the warning
-// "not committed: <the error>". But when git status then shows nothing left to commit at the path, another writer
-// committed the change first, and there is no warning, unless git ignores the path itself: git status shows nothing
-// there and git add refuses it, so it still warns. Ignored files inside the path do not count. A write that fails
-// commits nothing, and init commits only as init --own-branch describes.
+// milestone new or milestone edit, and id is the issue's or the milestone's. git's own config names the author, and the
+// repository's hooks run. Each git step runs once, and git's automatic clean-up runs before the commit returns, never
+// in the background. When git fails (no git, no repository, git's own lock, a hook), or config.yml cannot be read after
+// a write that did not need it, the write stands and the command still succeeds, with the warning "not committed: <the
+// error>". But when git status then shows nothing left to commit at the path, another writer committed the change
+// first, and there is no warning, unless git ignores the path itself: git status shows nothing there and git add
+// refuses it, so it still warns. Ignored files inside the path do not count. A write that fails commits nothing, and
+// init commits only as init --own-branch describes.
 //
-// Similar issues: after new has filed its issue, it compares the new title with the title of every other issue in
-// the tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest score
-// first, ties by id, one warning each, then, when at least one is listed, the warning "if <id> is the same work as
-// one of these: put what <id> adds on that issue as evidence, then run: cairn rm <id>" with the new issue's id, all
-// before any "not committed" warning. A score of 0 or less is not listed. The
-// issue is filed and the exit code is 0 whatever the check finds or fails to do: new has no refusal and no --force,
-// and data is the issue alone, so the warnings, which "warnings" in the envelope carries, are the list. A warning is
+// Similar issues: after new has filed its issue, it compares the new title with the title of every other issue in the
+// tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest score first,
+// ties by id, one warning each, then, when at least one is listed, the warning "if <id> is the same work as one of the
+// similar issues <ids>: put what <id> adds on that issue as evidence, then run: cairn rm <id>" with the new issue's id
+// and the listed ones, in their order and separated by ", ", all before any "not committed" warning. A score of 0 or
+// less is not listed. The issue is filed and the exit code is 0 whatever the check finds or fails to do: new has no
+// refusal and no --force, and data is the issue alone, so the warnings, which "warnings" in the envelope carries, are
+// the list. A warning is
 //
 //	similar issue <id> (<signal> <score>): <title>
 //
@@ -100,17 +108,25 @@
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
-//     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and an
-//     origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. Then it
-//     adds the line "/.cairn" to the repository's info/exclude, unless a line already says it. When origin/cairn holds
-//     a tracker, it attaches it, git clone --single-branch --branch cairn <origin's URL> .cairn, and its text is
-//     "attached <the .cairn path> to origin/cairn\n". Otherwise it makes it: init's files with commit: true in
-//     config.yml, git init on the branch cairn, with origin's URL as the remote origin and origin/cairn as the
-//     branch's upstream when the code repository has an origin, and one commit of every file, "chore(cairn): init".
-//     When a step before that commit fails, it removes .cairn and is an "error", so init can run again; the exclude
-//     line stays. When that commit fails, the tracker stands, uncommitted, with the warning "not committed: <the error>". Its
-//     text is then "initialized <the .cairn path> on branch cairn\n". Data either way: {"dir": the .cairn path,
-//     "branch": "cairn"}. It never pushes.
+//     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and
+//     an origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. When
+//     there is an origin but no origin/cairn, as in a clone of one branch, it asks origin (git ls-remote), with no
+//     prompt and for about 10 seconds: when origin has a branch cairn, it is "exists", changes nothing, and its
+//     message names the git fetch that brings the branch; when origin does not answer, it warns "not checked whether
+//     origin has a branch cairn: <the error>" and goes on. When origin/cairn holds a tracker, it attaches it, git clone
+//     --single-branch --branch cairn <origin's URL> .cairn, and its text is "attached <the .cairn path> to
+//     origin/cairn\n". Otherwise it makes it: init's files with commit: true in config.yml, git init on the branch
+//     cairn, with origin's URL as the remote origin and origin/cairn as the branch's upstream when the code repository
+//     has an origin, and one commit of every file, "chore(cairn): init". Either way the user.name and user.email that
+//     the code repository's own config sets, in its file or in one it includes, are set in the tracker's too, so
+//     commits in both have one author. Before all this it adds the line "/.cairn" to the repository's info/exclude,
+//     unless a line already says it. When a step before git add fails, it leaves no .cairn, takes that line out again
+//     and is an "error", so init can run again. When git add or the commit fails, the tracker stands, uncommitted, with
+//     the warning "not committed: <the error>". Its text is then "initialized <the .cairn path> on branch cairn\n".
+//     Data either way: {"dir": the .cairn path, "branch": "cairn"}. It never pushes.
+//     Both forms of init make the tracker in a folder .cairn-tmp-init-<random> beside .cairn and move it to .cairn when
+//     it is whole; a .gitignore in it hides it from the code repository. When another init was faster, that is
+//     "exists", and the other's tracker stays as it is, ignored only when it is on its own branch.
 //   - new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with the
 //     config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
 //     The title must not be blank, and the title rule applies, as "Title rule" above says. A non-empty body that
@@ -137,7 +153,8 @@
 //     it keeps the issues whose status is s, whatever s is. Text: one "<id>\t<status>\t<title>\n" line per issue.
 //     Data: a list of issues without "body" (an empty list, never null).
 //   - --branches, on ls and show, adds what active branches committed, as branchIssues reads it. Without it, commit on
-//     write and init, Cairn never runs git. With it, failing to read git (no git, no repository, no default branch) is
+//     write and init, Cairn never runs git; and git never gets GIT_DIR and the like from Cairn's environment
+//     (repoEnv). With --branches, failing to read git (no git, no repository, no default branch) is
 //     an "error", and a branch file that cannot be read or does not parse is a warning that names the branch and the
 //     issue. On a tracker on its own branch it adds nothing and runs no git.
 //   - ls --branches: the checkout's rows, then the branch versions, all through the same filters, with the
@@ -185,9 +202,10 @@
 //     words.Split of it; a query with no words is a usage error. Archived issues, as ls reads them, are left out
 //     unless --archived is given; closed ones are searched. An issue's matches are the query words found among the
 //     words of its title, its body, and the bodies and sources of its active comments; tags are not searched. Issues
-//     with at least one match are listed by matches, most first, then in store order. Text: one
-//     "<id>\t<matches>\t<title>\n" line each. Data: a list of issues without "body", each with "matches" added (an
-//     empty list, never null, when nothing matches).
+//     with at least one match are listed by score, highest first, then newest first. The score adds up the matches,
+//     each counted as log(1 + the issues searched / those with the word), and twice that when the title has the word.
+//     Text: one "<id>\t<matches>\t<title>\n" line each. Data: a list of issues without "body", each with "matches"
+//     added (an empty list, never null, when nothing matches).
 //   - board [--html <file>]: the issues in a column for each status, as internal/board lays them out: the config's
 //     statuses in its order, empty ones too, then any other status an issue has, in byte order. A column holds its
 //     issues with the last update first, and is collapsed when the config's closed or archived names its status.
@@ -203,13 +221,13 @@
 //     made it. Text: "wrote <the file>\n". Data: {"file": its path, made absolute as above, "issues": how many
 //     issues the page holds}. Neither has "total".
 //   - --limit N and --all, on ls and search, cap the rows they print. Without either, they print at most
-//     defaultLimit (30) rows; with --limit, at most N, which must be a whole number of 1 or more as strconv.Atoi
-//     reads it; with --all, every row. Any other N, and --limit with --all, is a usage error. The cut comes after the
-//     filters and the sort: ls keeps its last N rows, which are the newest issues, store order being oldest first,
-//     and with --branches the branch versions, which come last; search keeps its first N, the most matches. Text and
-//     data hold the same rows. When rows are dropped, the command warns "<shown> of <total> shown; --limit N or --all
-//     for more". With --json, the envelope of ls and search always has "total": the number of rows before the cut, 0
-//     when there are none.
+//     defaultLimit (30) rows; with --limit, at most N, which must be a whole number of 1 or more as strconv.Atoi reads
+//     it; with --all, every row. Any other N, and --limit with --all, is a usage error. The cut comes after the
+//     filters and the sort: ls keeps its last N rows, which are the newest issues, store order being oldest first, and
+//     with --branches the branch versions, which come last; search keeps its first N, the best matches. Text and data
+//     hold the same rows. When rows are dropped, the command warns "<shown> of <total> shown; --limit N or --all for
+//     more". With --json, the envelope of ls and search always has "total": the number of rows before the cut, 0 when
+//     there are none.
 //   - version.
 //   - help prints a line that says what --json prints, then commandUsage, one usage line per command, then
 //     agentRules, the rules in docs/spec.md. Data: {"usage": commandUsage, "rules": agentRules}.
@@ -231,6 +249,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -245,16 +264,21 @@ import (
 )
 
 // Env is everything a command touches outside its arguments. A nil Now means time.Now, a nil Rand means
-// crypto/rand, and a nil Getenv means no environment variables.
+// crypto/rand, a nil Getenv means no environment variables, and a LockWait of 0 means defaultLockWait.
 type Env struct {
-	Version string
-	Dir     string
-	Stdout  io.Writer
-	Stderr  io.Writer
-	Getenv  func(string) string
-	Now     func() time.Time
-	Rand    io.Reader
+	Version  string
+	Dir      string
+	Stdout   io.Writer
+	Stderr   io.Writer
+	Getenv   func(string) string
+	Now      func() time.Time
+	Rand     io.Reader
+	LockWait time.Duration // how long a write waits for another one to finish
 }
+
+// defaultLockWait is far longer than a queue of writers takes, and short enough that an agent learns of a stuck one
+// before its own command is stopped.
+const defaultLockWait = 30 * time.Second
 
 // stamp is the time a write records: Env.Now, or time.Now when it is nil, in UTC and truncated to the millisecond.
 func (e Env) stamp() time.Time {
@@ -379,7 +403,10 @@ type call struct {
 	args     []string            // the positional arguments
 	values   map[string][]string // each value flag's values, in the order given
 	switches map[string]bool     // the switches given
+	writes   bool                // the command is a write, so openStore takes the write lock
+	unlock   func()              // releases the write lock, set once openStore has it
 	wrote    *write              // what a write changed, set once it has
+	then     func()              // what is left to do once the write is committed and the lock released
 	warnings []string
 	total    *int // the envelope's "total": set by ls and search only
 }
@@ -447,9 +474,25 @@ const (
 	configInHome  = ".config"
 )
 
-// openStore opens the tracker a command uses: the one store.Find reaches from Env.Dir, else, unless dirFlag was
-// given, the global tracker that the user config file names (store.Global).
+// openStore opens the tracker a command uses, as findStore finds it, and for a write takes its write lock, which exec
+// releases. A write calls it before it reads anything.
 func (c *call) openStore() (*store.Store, error) {
+	s, err := c.findStore()
+	if err != nil || !c.writes {
+		return s, err
+	}
+	wait := cmp.Or(c.env.LockWait, defaultLockWait)
+	c.unlock, err = s.Lock(wait)
+	if errors.Is(err, store.ErrLocked) {
+		return nil, fmt.Errorf("nothing was written: another write has held %s for %s; try again, and if that one is "+
+			"stuck in a git hook or a signing prompt, end the hook or the prompt first", s.Dir, wait)
+	}
+	return s, err
+}
+
+// findStore is the tracker that store.Find reaches from Env.Dir, else, unless dirFlag was given, the global tracker
+// that the user config file names (store.Global).
+func (c *call) findStore() (*store.Store, error) {
 	s, err := store.Find(c.env.Dir)
 	if !errors.Is(err, store.ErrNoTracker) || c.dirGiven {
 		return s, err
@@ -552,7 +595,8 @@ func wantsHelp(args []string) bool {
 	return false
 }
 
-// exec runs cmd, which name names, with args, and then commits what it wrote.
+// exec runs cmd, which name names, with args, commits what it wrote, releases the write lock, and then runs what is
+// left (call.then).
 func (c *call) exec(name string, cmd command, args []string) (output, error) {
 	allowed := append([]string{flagJSON}, cmd.flags...)
 	if cmd.writes {
@@ -564,9 +608,19 @@ func (c *call) exec(name string, cmd command, args []string) (output, error) {
 	if !cmd.takes(len(c.args)) {
 		return output{}, usageError(cmd.argsErr)
 	}
+	c.writes = cmd.writes
 	out, err := cmd.run(c)
 	if err == nil && c.wrote != nil {
 		c.commit(name)
+	}
+	if c.unlock != nil {
+		c.unlock()
+	}
+	if err == nil && c.then != nil {
+		committed := c.warnings // the commit's warning comes last, as the package doc says
+		c.warnings = nil
+		c.then()
+		c.warnings = append(c.warnings, committed...)
 	}
 	return out, err
 }

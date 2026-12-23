@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/splitleafhq/cairn/internal/model"
 	"github.com/splitleafhq/cairn/internal/similar"
@@ -63,11 +64,14 @@ func (c *call) warnSimilar(s *store.Store, cfg model.Config, filed model.Issue) 
 			method = similar.Meaning
 		}
 	}
+	var listed []string
 	for _, h := range hits {
 		c.warn(fmt.Sprintf("similar issue %s (%s %.2f): %s", h.ID, method, h.Score, h.Title))
+		listed = append(listed, h.ID)
 	}
 	if len(hits) > 0 {
-		c.warn(fmt.Sprintf("if %[1]s is the same work as one of these: put what %[1]s adds on that issue as evidence, "+
-			"then run: cairn rm %[1]s", filed.ID))
+		// This line names the issues again because many callers read only the last line.
+		c.warn(fmt.Sprintf("if %[1]s is the same work as one of the similar issues %[2]s: "+
+			"put what %[1]s adds on that issue as evidence, then run: cairn rm %[1]s", filed.ID, strings.Join(listed, ", ")))
 	}
 }

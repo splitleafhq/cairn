@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -37,6 +38,10 @@ const (
 	currentMark  = "*"                 // %(HEAD) for the branch checked out here
 	noMergeBase  = 1                   // git merge-base's exit status when two commits share no history
 )
+
+// foreground makes a commit wait for the clean-up it starts, so the write lock covers that too: in the background, git
+// 2.54.0 runs several at once, and they lose commits. Git before 2.47 knows only the second setting.
+var foreground = []string{"-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false"}
 
 // fallbackDefaults are the default branch's names when origin/HEAD names no local branch, in order.
 var fallbackDefaults = []string{"main", "master"}
@@ -153,7 +158,9 @@ func issuePath(p string) (issueID, inside string, ok bool) {
 
 // gitRepo runs git in one folder.
 type gitRepo struct {
-	dir string
+	dir   string
+	env   []string      // set for git, besides the environment
+	limit time.Duration // stops a git that runs longer; 0 is no limit
 }
 
 // localBranch is a local branch as for-each-ref lists it.
@@ -247,18 +254,41 @@ func blob(commit, p string) string {
 // gives, such as commit on write's ":(literal)" path, means the same in every environment.
 var pathspecEnv = []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
 
-// run runs git with args and returns what it prints on stdout. A failure is an error that holds git's stderr on one
-// line, and unwraps to the *exec.ExitError when git ran.
+// repoEnv names the variables that tie git to one repository, whatever folder it runs in. Git sets some of them for
+// its hooks and aliases. run leaves them out, so a write from a hook of the code repository still commits in the
+// tracker's. The list is what git drops when it goes into another repository (sanitize_repo_env in its
+// run-command.c): git rev-parse --local-env-vars without GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT, which carry
+// settings.
+var repoEnv = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_DIR", "GIT_GRAFT_FILE",
+	"GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
+	"GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE"}
+
+// run runs git with args in g's folder and returns what it prints on stdout. A failure is an error that holds git's
+// stderr on one line, and unwraps to the *exec.ExitError when git ran.
 func (g gitRepo) run(args ...string) ([]byte, error) {
-	cmd := exec.Command(gitCommand, args...)
+	ctx := context.Background()
+	if g.limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, g.limit)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, gitCommand, args...)
 	cmd.Dir = g.dir
+	cmd.Args = slices.Insert(cmd.Args, 1, foreground...)
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(pathspecEnv, k)
+		return slices.Contains(pathspecEnv, k) || slices.Contains(repoEnv, k)
 	})
+	cmd.Env = append(cmd.Env, g.env...)
+	if g.limit > 0 {
+		cmd.WaitDelay = time.Second // a helper that git leaves behind can still hold the output open
+	}
 	out, err := cmd.Output()
 	if err == nil {
 		return out, nil
+	}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("git %s: no answer in %s", args[0], g.limit)
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if msg := oneLine(exit.Stderr); msg != "" {

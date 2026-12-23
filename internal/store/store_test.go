@@ -79,6 +79,65 @@ func TestInit(t *testing.T) {
 	}
 }
 
+// Another process sees no tracker or a whole one, so nothing it writes can stop Init halfway.
+func TestInitAppearsWhole(t *testing.T) {
+	for range 20 {
+		dir := t.TempDir()
+		done := make(chan error, 1) // holds the result when nobody reads it
+		go func() {
+			_, err := Init(dir)
+			done <- err
+		}()
+		var err error
+		for waiting := true; waiting; {
+			select {
+			case err = <-done:
+				waiting = false
+			default:
+				_, missing := os.Lstat(filepath.Join(dir, DirName))
+				waiting = missing != nil
+			}
+		}
+		for _, name := range []string{ConfigFile, ignoreFile, IssuesDir, milestonesDir} {
+			if _, err := os.Lstat(filepath.Join(dir, DirName, name)); err != nil {
+				t.Error(err)
+			}
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+// Of two that make a tracker at once, one wins and keeps its files, and the other leaves nothing behind.
+func TestPlaceLosesToAnother(t *testing.T) {
+	dir := t.TempDir()
+	config := []byte("---\ncommit: true\n---\n")
+	err := Place(dir, func(temp string) error {
+		other, err := Init(dir)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(other.Dir, ConfigFile), config, 0o644); err != nil {
+			return err
+		}
+		_, err = Init(temp)
+		return err
+	})
+	if !errors.Is(err, ErrExists) {
+		t.Errorf("%v, want ErrExists", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, DirName, ConfigFile)); err != nil || string(got) != string(config) {
+		t.Errorf("the other's config.yml is now %q, %v", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left behind: %v", entries)
+	}
+}
+
 func TestFind(t *testing.T) {
 	s := newStore(t)
 	deep := filepath.Join(filepath.Dir(s.Dir), "a", "b")
@@ -231,6 +290,9 @@ func TestReadIssue(t *testing.T) {
 	if _, cs, err := ReadIssue("7f3k", folder("issue.md", "c-0001.md")); err != nil || len(cs) != 1 {
 		t.Errorf("a comment the folder does not list: %d comments, %v", len(cs), err)
 	}
+	if _, cs, err := ReadIssue("7f3k", folder("issue.md", "c-0001.md", "c-0003.md")); err != nil || len(cs) != 1 {
+		t.Errorf("a comment purged since the folder was listed: %d comments, %v", len(cs), err)
+	}
 	if _, _, err := ReadIssue("7f3k", folder("c-0001.md")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no issue.md: %v", err)
 	}
@@ -277,6 +339,16 @@ func TestLoadComments(t *testing.T) {
 	}
 	if _, err := s.LoadComments("aaaa"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("a comment that does not parse: %v", err)
+	}
+	// An issue.md that is there but can't be read is an error, not a missing issue: search would leave it out unseen.
+	if err := os.Remove(filepath.Join(folder, "issue.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("issue.md", filepath.Join(folder, "issue.md")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if _, err := s.LoadComments("aaaa"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("an issue.md that can't be read: %v", err)
 	}
 }
 

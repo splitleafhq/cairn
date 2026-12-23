@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,11 +140,12 @@ func TestLsLimitText(t *testing.T) {
 	}
 }
 
-// search keeps its best matches: the first rows, after the sort by matches.
+// search keeps its best matches: the first rows, after the sort.
 func TestSearchLimit(t *testing.T) {
 	tr := newTracker(t)
 	alpha := tr.many(31, "alpha")
 	best := tr.many(1, "alpha beta")[0]
+	slices.Reverse(alpha) // equal matches come newest first
 	all := append([]string{best}, alpha...)
 	for _, c := range []struct {
 		args    []string
@@ -165,7 +167,7 @@ func TestSearchLimit(t *testing.T) {
 	env, _ := tr.envelope("search", "nothing")
 	checkCut(t, []string{"search", "nothing"}, env, []string{}, 0, "")
 
-	want := best + "\t2\talpha beta 1\n" + alpha[0] + "\t1\talpha 1\n"
+	want := best + "\t2\talpha beta 1\n" + alpha[0] + "\t1\talpha 31\n"
 	code, out, errOut := tr.run("search", "alpha", "beta", "--limit", "2")
 	if code != 0 || out != want || errOut != "cairn: warning: 2 of 32 shown; --limit N or --all for more\n" {
 		t.Fatalf("text: exit %d, %q, stderr %q", code, out, errOut)

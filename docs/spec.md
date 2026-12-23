@@ -22,10 +22,37 @@ no editor, JSON on request.
   plain text, a double-quoted string, or a flow list `[a, b]`.
 - A comment is its own file, so two branches that comment on the same issue never conflict when they merge.
 - Every write replaces the whole file: it goes to a temporary file in the same folder, which is then renamed into
-  place. When two writers edit the same file at once, the last write wins. There is no lock and no queue.
+  place.
+- Writes to one tracker take turns, so when two writers change the same issue at once, both changes stay (see "Write
+  lock").
 - The temporary file's name starts with `.cairn-tmp-`, and the `.gitignore` that `cairn init` writes has the line
-  `.cairn-tmp-*`, so git never sees one, and commit on write never commits another writer's half-written file. A
-  tracker made before that line existed gets it by hand: add `.cairn-tmp-*` to `.cairn/.gitignore`.
+  `.cairn-tmp-*`, so git never sees one, and commit on write never commits another writer's half-written file. The
+  same line covers the write lock's file, `.cairn-tmp-lock`. A tracker made before that line existed gets it by hand:
+  add `.cairn-tmp-*` to `.cairn/.gitignore`.
+
+### Write lock
+- A write (`new`, `edit`, `rm`, `comment`, `retract`, `purge`, `milestone new`, `milestone edit`) holds the tracker's
+  lock from before it first reads until its commit is done. Another write to the same tracker waits for it. Reading
+  takes no lock.
+- The lock is the operating system's (`flock`) on `.cairn/.cairn-tmp-lock`. It ends with the process that holds it, so
+  a write that is killed blocks nobody, and the file that stays behind means nothing.
+- A write waits at most 30 seconds. Then it changes nothing and exits 1 with a message that says so, and the caller
+  runs it again. A wait that long means a write is stuck, most likely in a git hook or a signing prompt. `lsof
+  .cairn/.cairn-tmp-lock` names that write. End the hook or the prompt, not only the write: git would go on without
+  it, holding git's own lock.
+- `new` and `edit --title` ask the embeddings endpoint after they release the lock, so a slow one holds up nobody else.
+- A hook that the tracker's own repository runs on a commit must not run a Cairn write on that tracker: the write it
+  would wait for is the one that started it, so it fails after the 30 seconds.
+- The lock is between Cairn's writes. Git run by hand in the tracker's repository, and a Cairn from before the lock,
+  don't wait for it, and a write can still meet them.
+- Git tidies a repository up after some commits (`git maintenance run --auto`), by default in the background, where
+  the lock would not cover it. Git 2.54.0 can then run several at once and lose commits; 2.55.0 fixes that. So Cairn
+  has git do it before the commit returns (`maintenance.autoDetach=false` and, for git before 2.47,
+  `gc.autoDetach=false`, on Cairn's own git commands only), and now and then a write takes some seconds longer. Git
+  run by hand on that version still needs the setting in the tracker's repository, or a newer git.
+- On a system where Go's standard library has no `flock` (such as Windows, Solaris and AIX) there is no lock: the last
+  of two writes to the same issue wins, and commit on write can leave one of two writes at the same moment
+  uncommitted. Run writes one at a time.
 
 ## Where Cairn finds its tracker
 1. `cairn -C <dir> <command> …` runs as if Cairn started in `<dir>`, which is read from the current folder when it is
@@ -176,6 +203,9 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   best matches. When rows are left out, the command warns `30 of 672 shown; --limit N or --all for more`. `"total"`
   is how many rows there were before the cut, whether or not any were cut. There are no pages: narrow with a filter
   or a better query.
+- `search` and `ls --owed` list the issues first and read their comments after. An issue that another process removes
+  in between is left out, and so is a comment that is gone when its turn comes, there and in `show`. Any other file
+  that can't be read is an error. `show` of an issue that is gone is still `not_found`.
 - `ls` lists open work, and `search` leaves out archived issues, as "Closed and archived issues" below says.
 - Exit codes:
   - 0: ok;
@@ -224,7 +254,12 @@ An agent with only the binary learns these from `cairn help`:
   (a repeat, a note that only says who took or released the issue). Git history still holds it.
 
 ## Search
-- `search` scans titles, bodies and active comments for the words given, and ranks by how many match.
+- `search` scans titles, bodies and active comments for the words given, and lists the likeliest issue first:
+  - A word counts by how rare it is among the issues searched, log(1 + issues searched / issues with the word), so one
+    telling word outweighs several common ones.
+  - A word that is in the issue's title counts twice.
+  - Between equal scores, the newest issue comes first.
+  - The number it prints is how many of the words match, not the score.
 - `--meaning` is optional:
   - It needs `embeddings_url`, an OpenAI-compatible `/v1/embeddings` endpoint.
   - Vectors are cached in `.cairn/.index/`, keyed by each file's hash.
@@ -235,7 +270,7 @@ An agent with only the binary learns these from `cairn help`:
   `search` also reads bodies and comments, so run it before `new` too.
 
 ## Similar issues on new
-`new` files the issue exactly as before, then compares its title with the title of every other issue in the checkout,
+`new` files and commits the issue, then compares its title with the title of every other issue in the checkout,
 closed ones included (a repeat can be a regression) and archived ones left out. It warns of the nearest 3, highest
 score first, ties by id, and exits 0. It never refuses and has no `--force`: the reader decides. Titles alone are
 compared, because bodies and tags differ between two agents who file the same work; measured on one tracker of about
@@ -248,9 +283,9 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   them all; when that fails, `edit` warns `title vector not cached: <error>` and still exits 0.
 - Without it, or when the endpoint fails, the score is `words.Overlap` of the titles: `similar issue jzfa (word
   overlap 0.40): …`. When the endpoint was set and failed, one more warning comes first and says why.
-- When at least one issue is listed, a last warning says what to do with a duplicate, the new issue's id filled
-  in: `if 7dys is the same work as one of these: put what 7dys adds on that issue as evidence, then run: cairn rm
-  7dys`.
+- When at least one issue is listed, a last warning says what to do with a duplicate. It names the listed issues again,
+  for a caller that keeps only the last line: `if 7dys is the same work as one of the similar issues pdev, jzfa: put
+  what 7dys adds on that issue as evidence, then run: cairn rm 7dys`.
 - A score of 0 is not listed. Nothing in the check can make `new` fail.
 - The warnings are the list. `new`'s data stays the issue.
 
@@ -293,6 +328,8 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
 
 ## Branches
 - By default, commands read the current checkout only. Only `--branches`, commit on write and `init` (below) run git.
+  Git works on the repository of the folder Cairn runs it in, whatever `GIT_DIR` and the like say, so a write from a
+  hook or an alias of the code repository still commits where the tracker is.
 - `ls --branches` and `show --branches` add what active branches committed. The default branch is the one
   `origin/HEAD` names, else `main`, else `master`. An active branch is a local branch, in any worktree, that:
   - is not the default branch or the branch checked out here;
@@ -314,6 +351,17 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
   `git clone --single-branch --branch cairn`. Otherwise it makes one, with commit on write on, the code's `origin` as
   its remote, and one commit of its files. It never pushes: `git -C .cairn push` shares the writes, and
   `git -C .cairn pull` brings in other people's.
+- A clone that follows one branch has no `origin/cairn` even when the remote has it, so before it makes a tracker it
+  asks the remote. When the branch is there, it stops and names the command that fetches it. It never asks for a
+  password and gives up after about 10 seconds; when it gets no answer, it warns and goes on, so a second tracker is
+  still possible then. A `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`, `GIT_ASKPASS` or `core.askPass` that you have
+  set is used as it is.
+- The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, in its
+  file or in one it includes, so its commits have the same author. Settings of one worktree are not read.
+- Both forms of `init` make the tracker in a folder beside it, `.cairn-tmp-init-…`, and move it to `.cairn` when it is
+  whole, so nobody writes to one whose setup then fails, and of two that run at once in one folder one wins. A
+  `.gitignore` in that folder hides it from the code repository. An `init` that is killed can leave the folder behind,
+  and with `--own-branch` the `/.cairn` line too; delete both.
 - `cairn init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn`
   holds one (it names the command that attaches it), and not where a tracker on its own branch already serves the
   folder.
@@ -335,11 +383,9 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
 - The message is `chore(cairn): <command> <id> (by <actor>)`, for example `chore(cairn): comment 7f3k (by alice)`.
   The author is whoever git's config names, and the hooks of the repository the tracker's folder is in run: on a
   branch of its own, that is the tracker's own repository, not the code's.
-- A commit is tried once. When it fails (no git, no repository, another writer's lock, a hook), the write stands and
+- A commit is tried once. When it fails (no git, no repository, git's own lock, a hook), the write stands and
   the command succeeds with a warning, unless another writer has already committed the change. The next write to the
   same issue commits what was left.
-- Two writes at the same moment can collide on git's locks, and then one of them is left uncommitted. To commit every
-  write, run writes one at a time.
 - It commits on the branch checked out, so it suits a tracker kept in a repository of its own, or on a branch of its
   own, where it is on. In a repository that works through pull requests, with the tracker in the tree, leave it off.
 
@@ -359,5 +405,5 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
 - Cairn never pushes on its own. Pushing is the user's call.
 
 ## Not in v0
-Locks, leases or claims; scheduled jobs; a server; hiding GitHub comments that were already posted before being
+Leases or claims on issues; scheduled jobs; a server; hiding GitHub comments that were already posted before being
 retracted.
