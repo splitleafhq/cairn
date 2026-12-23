@@ -35,16 +35,6 @@ func TestVersionFromBuildInfo(t *testing.T) {
 	}
 }
 
-func TestUnknownCommandIsUsageError(t *testing.T) {
-	var out, errb bytes.Buffer
-	if code := run([]string{"nope"}, &out, &errb); code != 2 {
-		t.Fatalf("exit %d", code)
-	}
-	if errb.Len() == 0 {
-		t.Fatal("no message on stderr")
-	}
-}
-
 // The binary gives its commands the folder it starts in, the environment and standard input.
 func TestRunPassesItsSurroundings(t *testing.T) {
 	dir := t.TempDir()
@@ -73,6 +63,16 @@ func TestRunPassesItsSurroundings(t *testing.T) {
 		if !strings.Contains(strings.ReplaceAll(out, `":"`, `": "`), want) {
 			t.Errorf("new printed %s, want %s in it", out, want)
 		}
+	}
+}
+
+func TestUnknownCommandIsUsageError(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"nope"}, &out, &errb); code != 2 {
+		t.Fatalf("exit %d", code)
+	}
+	if errb.Len() == 0 {
+		t.Fatal("no message on stderr")
 	}
 }
 
