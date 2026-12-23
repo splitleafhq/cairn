@@ -61,10 +61,10 @@ no editor, JSON on request.
    and `-h` still win.
 2. Otherwise, the first `.cairn` found walking up from the current folder, as "A branch of its own" says for linked
    worktrees: a repository's own tracker always wins. The walk starts in the folder's real path, with links resolved.
-   A `.cairn` that cannot be checked, as when it is a link to nothing or into a folder that cannot be read, is an
-   error, never a reason to go on to the global tracker. A `.cairn` folder with no `config.yml`, no `.git` and no
-   issue in it is no tracker, and the walk goes on: git leaves one behind when it takes a tracker away with its branch.
-   `init` says it is in the way.
+   A `.cairn` or a linked worktree's main checkout that cannot be checked, as when it is a link to nothing or in a
+   folder that cannot be read, is an error, never a reason to go on to the global tracker. A `.cairn` folder with no
+   `config.yml`, `.git`, issue or milestone in it is no tracker, and the walk goes on: git leaves one behind when it
+   takes a tracker away with its branch. `init` says it is in the way.
 3. Otherwise, the global tracker: the `.cairn` in the folder that the user config file names with its `tracker` key.
 4. Otherwise, the `no_tracker` error.
 

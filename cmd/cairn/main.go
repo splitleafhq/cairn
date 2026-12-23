@@ -24,12 +24,12 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	dir, err := os.Getwd()
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(dir) // Getwd can name a link's own path, and the walk up needs the real parents
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "cairn:", err)
 		return cli.ExitError
-	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real // Getwd can name a link's own path, and the walk up needs the folder's real parents
 	}
 	return cli.Run(args, cli.Env{Version: version(), Dir: dir, Stdout: stdout, Stderr: stderr, Getenv: os.Getenv})
 }

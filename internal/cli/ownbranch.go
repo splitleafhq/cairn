@@ -47,16 +47,22 @@ const (
 const checkoutGit = ".git"
 
 // refuseSecondTracker is "exists" when dir already has a .cairn, or when store.Find from dir reaches a tracker on
-// its own branch, so that init never starts a tracker that would hide one already serving dir.
+// its own branch, so that init never starts a tracker that would hide one already serving dir. When store.Find cannot
+// tell, its error stands.
 func refuseSecondTracker(dir string) error {
+	own := filepath.Join(dir, store.DirName)
+	inWay := exists(own) // before Find, so a tracker that another init puts in place in between is not taken for a leftover
 	s, err := store.Find(dir)
-	if own := filepath.Join(dir, store.DirName); exists(own) {
-		if errors.Is(err, store.ErrNoTracker) || err == nil && s.Dir != own {
-			return existsError(own + " is in the way and holds no tracker: delete it, then run init again")
-		}
-		return store.ErrExists
+	if err != nil && !errors.Is(err, store.ErrNoTracker) {
+		return err
 	}
-	if err == nil && s.OwnBranch() {
+	switch {
+	case inWay && (err != nil || s.Dir != own):
+		return existsError(own + " is in the way: it holds no tracker (no " + store.ConfigFile +
+			", issue or milestone). Move it away and run init again")
+	case inWay:
+		return store.ErrExists
+	case err == nil && s.OwnBranch():
 		return existsError("a tracker on its own branch already serves this folder: " + s.Dir)
 	}
 	return nil

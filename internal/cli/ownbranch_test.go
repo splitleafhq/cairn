@@ -523,8 +523,8 @@ func TestWriteFromAHookOfTheCode(t *testing.T) {
 	}
 }
 
-// init names a .cairn that holds no tracker, such as the one git leaves when it takes a tracker away with its branch,
-// so the caller knows it can go.
+// A .cairn that holds no tracker, such as the one git leaves when it takes a tracker away with its branch, is in init's
+// way, and init says so.
 func TestInitNamesALeftover(t *testing.T) {
 	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
 	if err := os.MkdirAll(filepath.Join(tr.dir, ".cairn", "milestones"), 0o755); err != nil {
@@ -534,5 +534,46 @@ func TestInitNamesALeftover(t *testing.T) {
 		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "holds no tracker") {
 			t.Errorf("%q: exit %d, %q, want an error that says .cairn holds no tracker", args, code, errOut)
 		}
+	}
+}
+
+// In a linked worktree whose main checkout's tracker can't be read, init starts no second one.
+func TestInitBesideAnUnreadableTracker(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("root reads any folder, and Windows has no such mode")
+	}
+	tr := codeClone(t)
+	tr.write("init", "--own-branch")
+	wt := tr.at(filepath.Join(filepath.Dir(tr.dir), "wt"))
+	tr.git("worktree", "add", "-q", "-b", "wt", wt.dir)
+	main := filepath.Join(tr.dir, ".cairn")
+	if err := os.Chmod(main, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(main, 0o755) })
+	wt.wantError(1, "error", "init")
+	noCairn(t, wt.dir)
+}
+
+// Checking out a code branch that holds a .cairn of its own and coming back takes the tracker's config.yml away. Then
+// every command stops, where the defaults would turn commit on write off without a word, and the git command that the
+// message names brings the file back.
+func TestOwnBranchLostConfig(t *testing.T) {
+	tr := codeClone(t)
+	tr.write("init", "--own-branch")
+	id := tr.write("new", "Keep committing")
+	config := filepath.Join(tr.dir, ".cairn", "config.yml")
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"new", "Add another"}, {"edit", id, "--tag", "x"}, {"ls"}} {
+		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "checkout -- config.yml") {
+			t.Errorf("%q: exit %d, %q, want an error that names git checkout", args, code, errOut)
+		}
+	}
+	tr.git("-C", ".cairn", "checkout", "--", "config.yml")
+	id = tr.write("new", "Add another")
+	if got := tr.git("-C", ".cairn", "log", "-1", "--format=%s"); got != "chore(cairn): new "+id+" (by alice)\n" {
+		t.Errorf("the write after it: last commit %q", got)
 	}
 }

@@ -162,28 +162,37 @@ func TestFindNone(t *testing.T) {
 	}
 }
 
-// A .cairn that git left behind when it took a tracker away with its branch is no tracker: the walk goes on up. One
-// that still holds an issue is, whatever else it lost.
+// A .cairn that git left behind when it took a tracker away with its branch is no tracker, whatever stays in it that git
+// ignores or never knew: the walk goes on up. One that lost its config.yml but holds an issue or a milestone is.
 func TestFindSkipsALeftover(t *testing.T) {
 	above := newStore(t)
 	dir := filepath.Join(filepath.Dir(above.Dir), "code")
 	left := filepath.Join(dir, DirName)
-	for _, name := range []string{"issues", "milestones"} {
-		if err := os.MkdirAll(filepath.Join(left, name), 0o755); err != nil {
+	write := func(name string) {
+		t.Helper()
+		name = filepath.Join(left, name)
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(left, ".cairn-tmp-lock"), nil, 0o644); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{".cairn-tmp-lock", ".index/titles/x", "issues/.DS_Store", "milestones/.DS_Store",
+		"issues/7f3k/notes.txt"} {
+		write(name)
 	}
 	if got, err := Find(dir); err != nil || got.Dir != above.Dir {
 		t.Fatalf("a leftover: got %v, %v; want %s", got, err, above.Dir)
 	}
-	if err := os.Mkdir(filepath.Join(left, "issues", "7f3k"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := Find(dir); err != nil || got.Dir != left {
-		t.Fatalf("with an issue: got %v, %v; want %s", got, err, left)
+	for _, name := range []string{"config.yml", "issues/7f3k/issue.md", "milestones/v0.4.md"} {
+		write(name)
+		if got, err := Find(dir); err != nil || got.Dir != left {
+			t.Errorf("with %s: got %v, %v; want %s", name, got, err, left)
+		}
+		if err := os.Remove(filepath.Join(left, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -199,18 +208,6 @@ func TestFindDeadLink(t *testing.T) {
 	}
 	if got, err := Find(dir); err == nil || errors.Is(err, ErrNoTracker) {
 		t.Fatalf("got %v, %v; want an error that is not ErrNoTracker", got, err)
-	}
-}
-
-// A tracker on its own branch without its config.yml has lost it to a checkout of a branch that holds a .cairn of its
-// own. The defaults would turn commit on write off without a word.
-func TestConfigLostOnOwnBranch(t *testing.T) {
-	s := ownBranch(t, t.TempDir())
-	if err := os.Remove(filepath.Join(s.Dir, ConfigFile)); err != nil {
-		t.Fatal(err)
-	}
-	if c, err := s.Config(); err == nil || !strings.Contains(err.Error(), "checkout -- "+ConfigFile) {
-		t.Fatalf("got %+v, %v; want an error that names the git checkout that brings it back", c, err)
 	}
 }
 
@@ -786,15 +783,20 @@ func TestFindWorktreePastALeftover(t *testing.T) {
 	if got, err := Find(wt); err != nil || got.Dir != s.Dir {
 		t.Fatalf("got %v, %v; want %s", got, err, s.Dir)
 	}
-	if os.Geteuid() == 0 {
-		t.Skip("root reads any folder")
+	if os.Geteuid() <= 0 {
+		t.Skip("root reads any folder, and Windows has no such mode")
 	}
-	if err := os.Chmod(s.Dir, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(s.Dir, 0o755) })
-	if got, err := Find(wt); err == nil || errors.Is(err, ErrNoTracker) {
-		t.Fatalf("main checkout's .cairn not readable: got %v, %v; want an error that is not ErrNoTracker", got, err)
+	for _, folder := range []string{s.Dir, filepath.Join(root, "main")} {
+		if err := os.Chmod(folder, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
+		if got, err := Find(wt); err == nil || errors.Is(err, ErrNoTracker) {
+			t.Errorf("%s not readable: got %v, %v; want an error that is not ErrNoTracker", folder, got, err)
+		}
+		if err := os.Chmod(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
