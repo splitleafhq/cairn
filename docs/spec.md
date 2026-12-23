@@ -340,7 +340,7 @@ default. A word is what is between white space.
     ends the section before it, and other sections may stand between them or after.
   - In a block of code nothing is a heading or a list. The block can be the source, such as a log.
 - `issue_max_words: N` is the most words the body of a new issue may have.
-- `comment_max_words: N` is the most words a comment should have.
+- `comment_max_words: N` is the most words a comment should have. Both take a whole number above zero.
 
 `new` refuses a body that breaks the first two, as a usage error (exit 2) that lists everything wrong with it and how to
 put it right. `edit` refuses one too, unless the body it replaces breaks them already: issues from before the rules can

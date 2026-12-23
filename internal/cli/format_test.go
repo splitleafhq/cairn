@@ -48,6 +48,11 @@ func TestIssueFormat(t *testing.T) {
 		{"a source in bold", want + "\n\nDone when:\n- It has it.\n\nSource:\n**\"rows are missing\"**\n", nil},
 		{"headings closed with #", want + "\n\n## Done when ##\n- It has it.\n\n## Source ##\nA log.\n", nil},
 		{"a log in a code block as the source", want + "\n\nDone when:\n- It has it.\n\nSource:\n```\n## Done when\n```\n", nil},
+		{"an indented log as the source", want + "\n\nDone when:\n- It has it.\n\n## Source\n\n    # example.org/test-app\n    ./main.go:8: undefined: export\n", nil},
+		{"a code block in a numbered step", want + "\n\nDone when:\n- It has it.\n\n## Reproduction\n\n1. ```sh\n   go build ./...\n   ```\n\nSource: it fails.\n", nil},
+		{"a code block as what done means", want + "\n\nDone when:\n- ```sh\n  go build ./...\n  ```\n\nSource: a log\n", nil},
+		{"code between three backticks on one line", want + "\n\n```go build``` fails.\n\nDone when:\n- It has it.\n\nSource: a log\n", nil},
+		{"a story with bold words", "**As** the owner, **I want** the last row, **so that** totals add up.\n\nDone when:\n- It has it.\n\nSource: a log\n", nil},
 		{"no body", "", []string{noStory, noDone, noSource}},
 		{"plain text", "The last row is missing.", []string{noStory, noDone, noSource}},
 		{"no reason", "As the owner, I want the last row.\n\nDone when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
@@ -151,6 +156,9 @@ func TestHelpFormat(t *testing.T) {
 		"In this tracker, a comment is at most 150 words. A longer one is kept, with a warning.")
 	if got := rules(tr, "help"); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if _, out, _ := tr.run("help"); !strings.HasSuffix(out, "\n  "+strings.Join(want, "\n  ")+"\n") {
+		t.Errorf("as text: %q", out)
 	}
 	tr.writeConfig("---\ncomment_max_words: 150\n---\n")
 	if _, out, _ := tr.run("help"); !strings.HasSuffix(out, "\n  "+helpRules[len(helpRules)-1]+"\n  "+want[len(want)-1]+"\n") {
