@@ -522,3 +522,17 @@ func TestWriteFromAHookOfTheCode(t *testing.T) {
 		t.Errorf("the code repository's status %q", st)
 	}
 }
+
+// init names a .cairn that holds no tracker, such as the one git leaves when it takes a tracker away with its branch,
+// so the caller knows it can go.
+func TestInitNamesALeftover(t *testing.T) {
+	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
+	if err := os.MkdirAll(filepath.Join(tr.dir, ".cairn", "milestones"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init"}, {"init", "--own-branch"}} {
+		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "holds no tracker") {
+			t.Errorf("%q: exit %d, %q, want an error that says .cairn holds no tracker", args, code, errOut)
+		}
+	}
+}
