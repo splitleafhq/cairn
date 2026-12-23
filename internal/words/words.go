@@ -21,38 +21,39 @@ func Split(s string) []string {
 	return result
 }
 
-// Common returns the distinct words that a and b both have, in the order b has them, with words as Split gives them.
-// They are a's strings, so keeping them doesn't keep b in memory, which can be all the text of an issue.
-func Common(a, b string) []string {
-	return common(Split(a), Split(b))
+// Count returns how many times s has each of terms, which are words as Split gives them, and how many words s has.
+func Count(terms []string, s string) (counts []int, total int) {
+	index := make(map[string]int, len(terms))
+	for i, t := range terms {
+		index[t] = i
+	}
+	counts = make([]int, len(terms))
+	for w := range strings.FieldsFuncSeq(s, notWordRune) {
+		total++
+		if i, ok := index[strings.ToLower(w)]; ok {
+			counts[i]++
+		}
+	}
+	return counts, total
 }
 
 // Overlap is the word-overlap score of a and b: the number of distinct words in both, divided as a float64 by the
 // number of distinct words in either (Jaccard similarity), with words as Split gives them. It is 0 when neither has
 // a word and 1 when both have the same words.
 func Overlap(a, b string) float64 {
-	wa, wb := Split(a), Split(b)
-	both := len(common(wa, wb))
-	either := len(wa) + len(wb) - both
+	wa := Split(a)
+	counts, _ := Count(wa, b)
+	both := 0
+	for _, n := range counts {
+		if n > 0 {
+			both++
+		}
+	}
+	either := len(wa) + len(Split(b)) - both
 	if either == 0 {
 		return 0
 	}
 	return float64(both) / float64(either)
-}
-
-// common is the words in both a and b, which each hold distinct words, in b's order and as a's strings.
-func common(a, b []string) []string {
-	inA := make(map[string]string, len(a))
-	for _, w := range a {
-		inA[w] = w
-	}
-	var both []string
-	for _, w := range b {
-		if fromA, ok := inA[w]; ok {
-			both = append(both, fromA)
-		}
-	}
-	return both
 }
 
 func notWordRune(r rune) bool {
