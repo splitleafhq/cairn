@@ -24,8 +24,9 @@ Cairn is an issue tracker for coding agents first and people second. `docs/spec.
 - Commits and PRs follow the
   [repo standards](https://github.com/splitleafhq/.github/blob/main/docs/repo-standards.md#issues-and-pull-requests):
   `type(scope): summary`, where type is feat, fix, refactor, docs or chore. Work that waits, needs a decision or a
-  plan, or was turned down gets a GitHub issue. Work you start now needs none: its branch is `<type>/<slug>`, and its PR
-  says `No issue: started right away`.
+  plan, or was turned down gets a GitHub issue and a branch `<issue>-<slug>`. So does a new feature from an outside
+  contributor. Other work you start now needs none: its branch is `<type>/<slug>`, and its PR says
+  `No issue: started right away`.
 - One plan step per PR, closing the step's issue. The step's tests-first commit is `chore(test): …`, since a commit of
   tests alone is a chore.
 - This repository's issues are in GitHub Issues. It keeps no `.cairn/` tracker until Cairn can sync with GitHub.
