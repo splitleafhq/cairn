@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -89,10 +88,4 @@ func (g gitRepo) clean(p string) bool {
 func (g gitRepo) ignored(p string) bool {
 	out, err := g.run("--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", literal+p)
 	return err == nil && strings.HasPrefix(string(out), ignoredMark)
-}
-
-// exists reports whether there is anything at p, a link to nothing included.
-func exists(p string) bool {
-	_, err := os.Lstat(p)
-	return err == nil
 }

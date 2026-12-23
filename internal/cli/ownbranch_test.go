@@ -385,35 +385,6 @@ func TestOwnBranchWorktree(t *testing.T) {
 	noCairn(t, wt.dir)
 }
 
-// An origin that is a path from the code's folder still leads to it from the tracker's, so its first push arrives.
-func TestInitOwnBranchRelativeOrigin(t *testing.T) {
-	for _, url := range []string{"../origin.git", "sub/../../origin.git"} {
-		tr := codeClone(t)
-		if err := os.Mkdir(filepath.Join(tr.dir, "sub"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		tr.git("remote", "set-url", "origin", url)
-		tr.write("init", "--own-branch")
-		tr.git("-C", ".cairn", "push", "-q")
-		if got := tr.git("ls-remote", "origin", "refs/heads/cairn"); got == "" {
-			t.Errorf("origin %s: the tracker's push did not reach it", url)
-		}
-	}
-	tr := &tracker{dir: t.TempDir()}
-	for _, url := range []string{"git@example.com:test/code.git", "~/code.git"} {
-		if got := remoteFrom(tr.dir, url); got != url {
-			t.Errorf("origin %s became %s", url, got)
-		}
-	}
-	link := filepath.Join(tr.dir, "link")
-	if err := os.Symlink(t.TempDir(), link); err != nil {
-		t.Skip("no links here:", err)
-	}
-	if got, want := remoteFrom(tr.dir, "link/../origin.git"), tr.dir+string(filepath.Separator)+"link/../origin.git"; got != want {
-		t.Errorf("a path through a link became %s, want %s", got, want)
-	}
-}
-
 // init --own-branch runs in a main checkout's top folder, and refuses an origin/cairn that is not a tracker. A
 // refusal leaves no .cairn and no exclude line. Plain init takes such a branch for what it is, a code branch.
 func TestInitOwnBranchRefused(t *testing.T) {

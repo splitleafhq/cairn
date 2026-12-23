@@ -144,7 +144,7 @@ func (c *call) initOwnBranch() (output, error) {
 			}
 			return g.copyIdentity(t)
 		}
-		if err := setUpOwnBranch(temp, remoteFrom(c.env.Dir, url)); err != nil {
+		if err := setUpOwnBranch(temp, url); err != nil {
 			return err
 		}
 		if err := g.copyIdentity(t); err != nil {
@@ -250,17 +250,6 @@ func setUpOwnBranch(dir, url string) error {
 		}
 	}
 	return nil
-}
-
-// remoteFrom is a remote's url as another repository can use it: a relative path, which git reads from the folder of the
-// repository that names it, is put after dir. It is not filepath.Join, which would drop a ".." that follows a link. As
-// git does, it takes a url with a ":" before any "/" for no path, and one that starts with "~" for a home folder.
-func remoteFrom(dir, url string) string {
-	first, _, _ := strings.Cut(url, "/")
-	if url == "" || os.IsPathSeparator(url[0]) || url[0] == '~' || strings.Contains(first, ":") {
-		return url
-	}
-	return dir + string(filepath.Separator) + url
 }
 
 // addExclude adds excludeLine to the exclude file at path, making the file and its folder when they are missing, and

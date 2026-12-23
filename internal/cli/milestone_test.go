@@ -169,7 +169,7 @@ func TestMilestoneEditErrors(t *testing.T) {
 	if f := tr.milestoneFile("v1"); f != before {
 		t.Fatalf("usage errors changed the file: %q", f)
 	}
-	for _, id := range []string{"v9", "V1", "a/b", ".hidden"} { // V1: v1's file, to a disk that ignores case
+	for _, id := range []string{"v9", "a/b", ".hidden"} {
 		tr.wantError(4, "not_found", "milestone", "edit", id, "--title", "x")
 	}
 	_, out, errOut := tr.run("milestone", "edit", "v9", "--title", "x")

@@ -132,13 +132,8 @@ func runMilestoneEdit(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	ids, err := s.MilestoneIDs()
-	if err != nil {
-		return output{}, err
-	}
 	m, err := s.LoadMilestone(milestoneID)
-	// The id has to be in the list too, since a disk that ignores case opens v1.md for V1.
-	if errors.Is(err, store.ErrNotFound) || !slices.Contains(ids, milestoneID) {
+	if errors.Is(err, store.ErrNotFound) {
 		return output{}, notFoundError(fmt.Sprintf("no milestone %q", milestoneID))
 	}
 	if err != nil {
