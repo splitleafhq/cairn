@@ -146,19 +146,21 @@ func TestNoGlobalTracker(t *testing.T) {
 	}
 }
 
-// $XDG_CONFIG_HOME, when it is an absolute path, is the config folder instead of $HOME/.config. A relative one is
-// ignored, as the XDG Base Directory spec says.
+// $XDG_CONFIG_HOME, when it is an absolute path, is the config folder instead of $HOME/.config, also when each holds a
+// config that names a tracker of its own. A relative one is ignored, as the XDG Base Directory spec says.
 func TestXDGConfigHome(t *testing.T) {
 	g := newGlobalSetup(t)
+	other := newTracker(t)
+	other.issue("new", "Filed in the XDG tracker")
 	xdg := t.TempDir()
 	g.work.env["XDG_CONFIG_HOME"] = xdg
 	g.work.wantError(1, "no_tracker", "ls")
-	writeUserConfig(t, xdg, "---\ntracker: "+g.global.dir+"\n---\n")
-	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasPrefix(out, "0123\t") {
+	writeUserConfig(t, xdg, "---\ntracker: "+other.dir+"\n---\n")
+	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasSuffix(out, "\tFiled in the XDG tracker\n") {
 		t.Fatalf("ls: exit %d, %q, %q", code, out, errOut)
 	}
 	g.work.env["XDG_CONFIG_HOME"] = "relative/config"
-	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasPrefix(out, "0123\t") {
+	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasSuffix(out, "\tFiled in the global tracker\n") {
 		t.Fatalf("ls with a relative XDG_CONFIG_HOME: exit %d, %q, %q", code, out, errOut)
 	}
 }

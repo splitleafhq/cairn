@@ -508,10 +508,13 @@ func TestNewDropsDuplicateTags(t *testing.T) {
 	}
 }
 
+// A missing issue is named as the issue, also when the command takes a comment of it.
 func TestNotFoundNamesTheID(t *testing.T) {
 	tr := newTracker(t)
-	if code, _, errOut := tr.run("show", "zzzz"); code != 4 || !strings.Contains(errOut, "zzzz") {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
+	for _, args := range [][]string{{"show", "zzzz"}, {"purge", "zzzz", "c-4567"}} {
+		if code, _, errOut := tr.run(args...); code != 4 || !strings.Contains(errOut, `no issue "zzzz"`) {
+			t.Errorf("%q: exit %d, stderr %q", args, code, errOut)
+		}
 	}
 }
 

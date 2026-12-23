@@ -32,8 +32,8 @@ func gitTracker(t *testing.T, branch, sub string) *tracker {
 	return tr
 }
 
-// isolateGit fails the test when git is not installed, and otherwise runs git, for the test and for Cairn, with no
-// global or system config, no GIT_DIR-like overrides, and alice as author and committer.
+// isolateGit fails the test when git is not installed, and otherwise runs git, for the test and for Cairn, with an
+// empty home folder, no global or system config, no GIT_DIR-like overrides, and alice as author and committer.
 func isolateGit(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -43,6 +43,9 @@ func isolateGit(t *testing.T) {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
+	home := t.TempDir() // GIT_CONFIG_GLOBAL alone still leaves git the user's git/ignore, git/attributes and .netrc
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {

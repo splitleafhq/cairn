@@ -208,6 +208,10 @@ func TestBoardHTMLReplacesALink(t *testing.T) {
 	} else if !fi.Mode().IsRegular() {
 		t.Errorf("the page is %v, want a file of its own", fi.Mode())
 	}
+	if got, err := os.ReadFile(page); err != nil || !strings.HasPrefix(string(got), "<!doctype html>") ||
+		!strings.Contains(string(got), "issue 4") {
+		t.Errorf("the new file is not the page: %d bytes, %v", len(got), err)
+	}
 }
 
 // With --json, board --html says which file it wrote and for how many issues.

@@ -110,11 +110,11 @@ func TestInitOwnBranch(t *testing.T) {
 // A repository with no origin, as before its first push, gets a tracker too, with no remote and nothing to warn of.
 func TestInitOwnBranchWithoutOrigin(t *testing.T) {
 	isolateGit(t)
-	tr := &tracker{t: t, dir: t.TempDir(), now: t0, env: map[string]string{"CAIRN_ACTOR": "alice"}, rnd: &seq{}}
+	tr := &tracker{t: t, dir: t.TempDir(), now: t0, env: map[string]string{"CAIRN_ACTOR": "test-agent"}, rnd: &seq{}}
 	tr.git("init", "-q")
 	tr.write("init", "--own-branch")
 	issueID := tr.write("new", "first")
-	want := "chore(cairn): new " + issueID + " (by alice)\nchore(cairn): init\n"
+	want := "chore(cairn): new " + issueID + " (by test-agent)\nchore(cairn): init\n"
 	if log := tr.git("-C", ".cairn", "log", "--format=%s", "cairn"); log != want {
 		t.Errorf("the log of cairn %q, want %q", log, want)
 	}
@@ -209,9 +209,9 @@ func TestInitOwnBranchOtherBranch(t *testing.T) {
 	}
 }
 
-// Asking the remote never prompts and never hangs: init warns and goes on. git asks for a password through
-// SSH_ASKPASS, and runs ssh from the PATH, so scripts in their places write down how they were called. An ssh command
-// or an askpass program that the user has set is run as it is.
+// Asking the remote never hangs, and git and ssh don't prompt by themselves: init warns and goes on. git asks for a
+// password through SSH_ASKPASS, and runs ssh from the PATH, so scripts in their places write down how they were called.
+// An ssh command or an askpass program that the user has set is run as it is, so that one can prompt.
 func TestInitOwnBranchAsksQuietly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-ins are shell scripts")
@@ -259,7 +259,7 @@ func TestInitOwnBranchAsksQuietly(t *testing.T) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("SSH_ASKPASS", filepath.Join(bin, "askpass"))
-			for _, k := range []string{"GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND"} {
+			for _, k := range []string{"GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "http_proxy", "all_proxy", "ALL_PROXY"} {
 				t.Setenv(k, "")
 				os.Unsetenv(k)
 			}

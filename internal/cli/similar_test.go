@@ -30,6 +30,7 @@ type embedServer struct {
 	vectors  map[string][]float64
 	requests int
 	inputs   int
+	largest  int // the most inputs in one request
 	models   []string
 	status   int    // when not 0, the status every request gets
 	reply    string // when not "", the body of a 200 reply
@@ -51,6 +52,7 @@ func newEmbedServer(t *testing.T, vectors map[string][]float64) *embedServer {
 		defer e.mu.Unlock()
 		e.requests++
 		e.inputs += len(req.Input)
+		e.largest = max(e.largest, len(req.Input))
 		e.models = append(e.models, req.Model)
 		switch {
 		case e.status != 0:
@@ -215,6 +217,9 @@ func TestNewFetchesVectorsInBatches(t *testing.T) {
 	}
 	if requests, inputs := srv.counts(); requests != 2 || inputs != 68 {
 		t.Errorf("%d titles in %d requests, want 68 in 2", inputs, requests)
+	}
+	if srv.largest > 64 {
+		t.Errorf("%d titles in one request, want at most 64", srv.largest)
 	}
 }
 
@@ -382,20 +387,38 @@ func TestNewCachesTitleVectors(t *testing.T) {
 	}
 }
 
-// edit --title keeps the new title when its vector can't be fetched, and a warning says so.
+// edit --title keeps the new title when its vector can't be fetched, or can't be written to the cache, and a warning
+// says why.
 func TestEditWarnsWhenTheVectorIsNotCached(t *testing.T) {
-	srv := newEmbedServer(t, nil)
-	srv.status = http.StatusBadGateway
-	tr := newTracker(t)
-	tr.setConfig("embeddings_url: " + srv.url() + "\n")
-	id := tr.seed("test-seed", "")
-	code, _, errOut := tr.run("edit", id, "--title", "test-renamed")
-	if code != 0 || strings.Count(errOut, "\n") != 1 ||
-		!strings.HasPrefix(errOut, "cairn: warning: title vector not cached: ") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-	if got := tr.issue("show", id); got.Title != "test-renamed" {
-		t.Errorf("title %q", got.Title)
+	for _, c := range []struct {
+		name   string
+		status int    // what the endpoint answers, or 0 for the vectors
+		index  string // when not "", a file with this text is where the cache's folder goes
+		want   string // in the warning
+	}{
+		{"endpoint down", http.StatusBadGateway, "", "502 Bad Gateway"},
+		{"cache cannot be written", 0, "a file", ".index"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newEmbedServer(t, nil)
+			srv.status = c.status
+			tr := newTracker(t)
+			tr.setConfig("embeddings_url: " + srv.url() + "\n")
+			id := tr.seed("test-seed", "")
+			if c.index != "" {
+				if err := os.WriteFile(filepath.Join(tr.dir, ".cairn", ".index"), []byte(c.index), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, _, errOut := tr.run("edit", id, "--title", "test-renamed")
+			if code != 0 || strings.Count(errOut, "\n") != 1 ||
+				!strings.HasPrefix(errOut, "cairn: warning: title vector not cached: ") || !strings.Contains(errOut, c.want) {
+				t.Errorf("exit %d, stderr %q, want one warning with %q", code, errOut, c.want)
+			}
+			if got := tr.issue("show", id); got.Title != "test-renamed" {
+				t.Errorf("title %q", got.Title)
+			}
+		})
 	}
 }
 
