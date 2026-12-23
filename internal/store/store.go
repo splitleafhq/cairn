@@ -234,7 +234,8 @@ func (s *Store) LoadIssue(issueID string) (model.Issue, []model.Comment, error) 
 }
 
 // LoadComments reads the comments in issues/<id> on disk, sorted as ReadIssue sorts them, without reading issue.md.
-// It returns ErrNotFound when the id is not valid or the folder has no issue.md.
+// It returns ErrNotFound when the id is not valid or the folder has no issue.md, so for an issue that ListIssues has
+// just listed, it means that another process removed the issue since.
 func (s *Store) LoadComments(issueID string) ([]model.Comment, error) {
 	if !s.hasIssue(issueID) {
 		return nil, ErrNotFound
@@ -300,7 +301,7 @@ func (f Folder) parse(name string) ([]doc.Field, []byte, error) {
 // ReadIssue reads the issue issueID from its folder f: issue.md and every c-*.md file beside it. Comments are sorted
 // by At, then by ID. Other files, temporary ones included, are ignored. It returns ErrNotFound when the id is not
 // valid or issue.md is missing, and an error when a file does not parse or its id does not match its folder or file
-// name.
+// name. A comment file that is gone by the time it is read, as when another process purges it, is left out.
 func ReadIssue(issueID string, f Folder) (model.Issue, []model.Comment, error) {
 	if !id.Valid(issueID) {
 		return model.Issue{}, nil, ErrNotFound
@@ -588,6 +589,9 @@ func readComments(f Folder) ([]model.Comment, error) {
 			continue
 		}
 		c, err := readComment(commentID, f)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // purged since the folder was listed
+		}
 		if err != nil {
 			return nil, err
 		}
