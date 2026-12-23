@@ -131,7 +131,7 @@ func runLs(c *call) (output, error) {
 		if withBranches {
 			data[n].Branch = &v.branch
 		}
-		fmt.Fprintf(&text, "%s\t%s\t%s", v.issue.ID, v.issue.Status, v.issue.Title)
+		fmt.Fprintf(&text, "%s\t%s\t%s", v.issue.ID, v.issue.Status, model.OneLine(v.issue.Title))
 		if v.branch != "" {
 			fmt.Fprintf(&text, "\t%s", v.branch)
 		}
@@ -210,7 +210,7 @@ func runSearch(c *call) (output, error) {
 	var text strings.Builder
 	for n, hit := range hits {
 		data[n] = searchJSON{issueSummary(hit.issue), len(hit.words)}
-		fmt.Fprintf(&text, "%s\t%d\t%s\n", hit.issue.ID, len(hit.words), hit.issue.Title)
+		fmt.Fprintf(&text, "%s\t%d\t%s\n", hit.issue.ID, len(hit.words), model.OneLine(hit.issue.Title))
 	}
 	return output{data, text.String()}, nil
 }

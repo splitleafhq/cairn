@@ -43,7 +43,7 @@ func runMilestones(c *call) (output, error) {
 	slices.SortFunc(data, compareMilestones)
 	var text strings.Builder
 	for _, m := range data {
-		fmt.Fprintf(&text, "%s\t%s\t%d\t%s\n", m.ID, m.Due, m.Issues, m.Title)
+		fmt.Fprintf(&text, "%s\t%s\t%d\t%s\n", model.OneLine(m.ID), m.Due, m.Issues, model.OneLine(m.Title))
 	}
 	return output{data, text.String()}, nil
 }

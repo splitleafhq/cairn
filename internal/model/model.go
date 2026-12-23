@@ -13,8 +13,10 @@ package model
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/splitleafhq/cairn/internal/doc"
 	"github.com/splitleafhq/cairn/internal/id"
@@ -30,6 +32,28 @@ const TimeLayout = "2006-01-02T15:04:05.000Z07:00"
 // FormatTime writes t in TimeLayout, in UTC.
 func FormatTime(t time.Time) string {
 	return t.UTC().Format(TimeLayout)
+}
+
+// OneLine is s as text output prints it where a line means something: a row, a field, a warning or an error. Every
+// control character but a tab, and Unicode's line and paragraph separators, is written as a Go escape such as \n or
+// \x1b, so none of them starts a line of its own or acts on the terminal.
+func OneLine(s string) string {
+	if !strings.ContainsFunc(s, breaksLine) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if breaksLine(r) {
+			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func breaksLine(r rune) bool {
+	return r != '\t' && unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
 }
 
 // The comment kinds a writer may add.

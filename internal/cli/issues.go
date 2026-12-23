@@ -241,7 +241,7 @@ func (c *call) visible(comments []model.Comment) []model.Comment {
 // showText is the issue and its comments for a person to read.
 func showText(i model.Issue, comments []model.Comment) string {
 	var b strings.Builder
-	line := func(key, value string) { fmt.Fprintf(&b, "%s: %s\n", key, value) }
+	line := func(key, value string) { fmt.Fprintf(&b, "%s: %s\n", key, model.OneLine(value)) }
 	optLine := func(key, value string) {
 		if value != "" {
 			line(key, value)
