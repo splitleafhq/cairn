@@ -212,11 +212,13 @@ func runSearch(c *call) (output, error) {
 type searchHit struct {
 	issue model.Issue
 	words []string // the query's words found in it
-	score float64
+	score int
 }
 
-// titleWeight is how many times more a word counts when the issue's title has it.
-const titleWeight = 2
+const (
+	titleWeight = 2   // how many times more a word counts when the issue's title has it
+	scoreUnit   = 1e6 // scores are whole numbers of millionths, so equal ones stay equal in whatever order they add up
+)
 
 // rankHits sorts hits best first, out of the number of issues searched. A hit's score adds up its words, each counted
 // by how rare it is, as the inverse document frequency log(1 + searched/issues with the word), and titleWeight times
@@ -231,7 +233,7 @@ func rankHits(hits []searchHit, searched int) {
 	for n, h := range hits {
 		inTitle := words.Split(h.issue.Title)
 		for _, w := range h.words {
-			weight := math.Log(1 + float64(searched)/float64(issuesWith[w]))
+			weight := int(math.Round(scoreUnit * math.Log(1+float64(searched)/float64(issuesWith[w]))))
 			if slices.Contains(inTitle, w) {
 				weight *= titleWeight
 			}

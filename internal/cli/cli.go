@@ -191,13 +191,13 @@
 //     made it. Text: "wrote <the file>\n". Data: {"file": its path, made absolute as above, "issues": how many
 //     issues the page holds}. Neither has "total".
 //   - --limit N and --all, on ls and search, cap the rows they print. Without either, they print at most
-//     defaultLimit (30) rows; with --limit, at most N, which must be a whole number of 1 or more as strconv.Atoi
-//     reads it; with --all, every row. Any other N, and --limit with --all, is a usage error. The cut comes after the
-//     filters and the sort: ls keeps its last N rows, which are the newest issues, store order being oldest first,
-//     and with --branches the branch versions, which come last; search keeps its first N, the most matches. Text and
-//     data hold the same rows. When rows are dropped, the command warns "<shown> of <total> shown; --limit N or --all
-//     for more". With --json, the envelope of ls and search always has "total": the number of rows before the cut, 0
-//     when there are none.
+//     defaultLimit (30) rows; with --limit, at most N, which must be a whole number of 1 or more as strconv.Atoi reads
+//     it; with --all, every row. Any other N, and --limit with --all, is a usage error. The cut comes after the
+//     filters and the sort: ls keeps its last N rows, which are the newest issues, store order being oldest first, and
+//     with --branches the branch versions, which come last; search keeps its first N, the best matches. Text and data
+//     hold the same rows. When rows are dropped, the command warns "<shown> of <total> shown; --limit N or --all for
+//     more". With --json, the envelope of ls and search always has "total": the number of rows before the cut, 0 when
+//     there are none.
 //   - version.
 //   - help prints a line that says what --json prints, then commandUsage, one usage line per command, then
 //     agentRules, the rules in docs/spec.md. Data: {"usage": commandUsage, "rules": agentRules}.
