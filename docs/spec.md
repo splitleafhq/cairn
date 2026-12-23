@@ -32,8 +32,8 @@ no editor, JSON on request.
 
 ### Write lock
 - A write (`new`, `edit`, `rm`, `comment`, `retract`, `purge`, `milestone new`, `milestone edit`) holds the tracker's
-  lock from before it first reads until its commit is done. Another write to the same tracker waits for it. Reading
-  takes no lock.
+  lock from before it first reads the tracker until its commit is done. Another write to the same tracker waits for it.
+  Reading takes no lock.
 - The lock is the operating system's (`flock`) on `.cairn/.cairn-tmp-lock`. It ends with the process that holds it, so
   a write that is killed blocks nobody, and the file that stays behind means nothing.
 - A write waits at most 30 seconds. Then it changes nothing and exits 1 with a message that says so, and the caller
@@ -178,11 +178,11 @@ counts issues as archived only once its `statuses` list `archived`.
 | Start | `cairn init [--own-branch]` |
 | Lists | `cairn tags`, `cairn milestones`, `cairn ls [--status s] [--closed] [--archived] [--owed] [--tag t] [--milestone m] [--due-before d] [--branches] [--limit N \| --all]` |
 | Milestones | `cairn milestone new <id> "title" [--due d]`, `cairn milestone edit <id> [--title t] [--status s] [--due d]` |
-| Add | `cairn new "title" [--body text] [--tag t]... [--milestone m] [--due d]` |
-| Edit | `cairn edit <id> [--title t] [--body text] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]` |
+| Add | `cairn new "title" [--body text \| --body-file <file>] [--tag t]... [--milestone m] [--due d]` |
+| Edit | `cairn edit <id> [--title t] [--body text \| --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]` |
 | Delete | `cairn rm <id>` |
 | Read | `cairn show <id> [--retracted] [--branches]` |
-| Comment | `cairn comment <id> --kind evidence\|decision\|result [--source s] "text"` |
+| Comment | `cairn comment <id> --kind evidence\|decision\|result [--source s] ("text" \| --body-file <file>)` |
 | Retract | `cairn retract <id> <comment> --reason "…" [--disproved-by <comment>]` |
 | Purge | `cairn purge <id> <comment>` |
 | Search | `cairn search "words" [--archived] [--limit N \| --all]`, `cairn search --meaning "text"` |
@@ -195,6 +195,9 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
 
 - `new` and `edit --title` check a new or changed title against the title rule below; an edit that does not change
   the title never checks it.
+- `--body-file` gives the text as the file holds it, as `gh` does: the file's name is read from the current folder when
+  it is relative, and `-` is standard input. The text is read before the write takes its lock. A text given twice is a
+  usage error, and a file that can't be read is an error.
 - Every write takes `--as <actor>` and, optionally, `--persona <p>` and `--model <m>`. The actor can also come from the
   `CAIRN_ACTOR` environment variable. `new` and `comment` record all three as `by`, `persona` and `model`; `retract`
   records the actor as `retracted_by`.
@@ -224,6 +227,7 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
 An agent with only the binary learns these from `cairn help`:
 - cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.
 - A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).
+- Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. "-" as the file is standard input.
 - Comment on an issue someone else owns rather than editing it: comments never conflict across branches.
 - evidence needs --source, decision quotes the owner, result says what was done.
 - To close an issue, add a result comment, then cairn edit <id> --status done.

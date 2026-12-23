@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,6 +43,10 @@ func runNew(c *call) (output, error) {
 		c.warn(w)
 	}
 	actor, err := c.actor()
+	if err != nil {
+		return output{}, err
+	}
+	body, _, err := c.text()
 	if err != nil {
 		return output{}, err
 	}
@@ -92,7 +98,7 @@ func runNew(c *call) (output, error) {
 		Model:     c.value(flagModel),
 		Created:   now,
 		Updated:   now,
-		Body:      withNewline(c.value(flagBody)),
+		Body:      withNewline(body),
 	}
 	if err := s.SaveIssue(i); err != nil {
 		return output{}, err
@@ -107,6 +113,10 @@ func runEdit(c *call) (output, error) {
 	if _, err := c.actor(); err != nil {
 		return output{}, err
 	}
+	body, hasBody, err := c.text()
+	if err != nil {
+		return output{}, err
+	}
 	s, err := c.openStore()
 	if err != nil {
 		return output{}, err
@@ -119,7 +129,7 @@ func runEdit(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	if !c.anyGiven(flagTitle, flagBody, flagStatus, flagTag, flagMilestone, flagDue) {
+	if !hasBody && !c.anyGiven(flagTitle, flagStatus, flagTag, flagMilestone, flagDue) {
 		return output{}, usageError("edit requires at least one change")
 	}
 	retitled := false
@@ -136,7 +146,7 @@ func runEdit(c *call) (output, error) {
 		i.Title = title
 		retitled = true
 	}
-	if body, ok := c.given(flagBody); ok {
+	if hasBody {
 		i.Body = withNewline(body)
 	}
 	if status, ok := c.given(flagStatus); ok {
@@ -393,6 +403,28 @@ func checkClearableDate(d string) error {
 
 func blank(s string) bool {
 	return strings.TrimSpace(s) == ""
+}
+
+// text is the text that --body or --body-file gives, and whether either was given; both is a usage error. A write calls
+// it before openStore, so that one which waits for standard input does not hold the lock.
+func (c *call) text() (string, bool, error) {
+	body, hasBody := c.given(flagBody)
+	file, hasFile := c.given(flagBodyFile)
+	switch {
+	case hasBody && hasFile:
+		return "", false, usageError("give --body or --body-file, not both")
+	case !hasFile:
+		return body, hasBody, nil
+	case file == "":
+		return "", false, usageError("--body-file needs a file name")
+	case file != stdinName:
+		data, err := os.ReadFile(c.env.path(file))
+		return string(data), true, err
+	case c.env.Stdin == nil:
+		return "", true, nil
+	}
+	data, err := io.ReadAll(c.env.Stdin)
+	return string(data), true, err
 }
 
 // withNewline is a body as it is stored: a non-empty one ends in "\n".
