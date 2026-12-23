@@ -242,14 +242,14 @@ func newSearchDoc(i model.Issue, comments []model.Comment, terms []string) searc
 // rank returns the docs that have any of the terms, scored by BM25 and sorted best first. Between equal scores the
 // newest issue comes first.
 func rank(docs []searchDoc, terms int) []searchDoc {
-	searched, length := 0, 0
+	searched, length := 0, int64(0)
 	docsWith := make([]int, terms)
 	for _, d := range docs {
 		if d.counts == nil {
 			continue
 		}
 		searched++
-		length += d.length
+		length += int64(d.length)
 		for t, n := range d.counts {
 			if n > 0 {
 				docsWith[t]++
