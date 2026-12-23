@@ -269,6 +269,7 @@ import (
 type Env struct {
 	Version  string
 	Dir      string
+	Stdin    io.Reader // what "--body-file -" reads; nil is empty
 	Stdout   io.Writer
 	Stderr   io.Writer
 	Getenv   func(string) string

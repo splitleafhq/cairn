@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,6 +35,8 @@ type tracker struct {
 	now time.Time
 	env map[string]string
 	rnd *seq
+
+	stdin io.Reader // Env.Stdin
 }
 
 // newTracker runs init in a fresh folder, with CAIRN_ACTOR=alice and the clock at t0.
@@ -49,7 +52,7 @@ func newTracker(t *testing.T) *tracker {
 func (tr *tracker) run(args ...string) (int, string, string) {
 	tr.t.Helper()
 	var out, errOut bytes.Buffer
-	code := Run(args, Env{Version: "1.2.3", Dir: tr.dir, Stdout: &out, Stderr: &errOut,
+	code := Run(args, Env{Version: "1.2.3", Dir: tr.dir, Stdin: tr.stdin, Stdout: &out, Stderr: &errOut,
 		Getenv: func(k string) string { return tr.env[k] }, Now: func() time.Time { return tr.now }, Rand: tr.rnd})
 	return code, out.String(), errOut.String()
 }

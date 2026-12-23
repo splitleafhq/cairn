@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +42,36 @@ func TestUnknownCommandIsUsageError(t *testing.T) {
 	}
 	if errb.Len() == 0 {
 		t.Fatal("no message on stderr")
+	}
+}
+
+// The binary gives its commands the folder it starts in, the environment and standard input.
+func TestRunPassesItsSurroundings(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("CAIRN_ACTOR", "test-agent")
+	text := filepath.Join(dir, "text")
+	if err := os.WriteFile(text, []byte("From standard input.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := os.Open(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	defer func(f *os.File) { os.Stdin = f }(os.Stdin)
+	os.Stdin = stdin
+	var out string
+	for _, args := range [][]string{{"init"}, {"new", "Export the last row", "--body-file", "-", "--json"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("%q: exit %d: %s", args, code, stderr.String())
+		}
+		out = stdout.String()
+	}
+	for _, want := range []string{`"by": "test-agent"`, `"body": "From standard input.\n"`} {
+		if !strings.Contains(strings.ReplaceAll(out, `":"`, `": "`), want) {
+			t.Errorf("new printed %s, want %s in it", out, want)
+		}
 	}
 }
