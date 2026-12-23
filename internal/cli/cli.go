@@ -55,17 +55,17 @@
 //
 // Commit on write: when the config's commit is true, a write that succeeds commits what it changed, as it is on disk:
 // its issue's folder, issues/<id>, or for milestone new and milestone edit the milestone's file, milestones/<id>.md.
-// git runs in the tracker's folder, first "git add -A -- <path>", then "git commit -m <message> -- <path>", so nothing
-// else is staged or committed, and an earlier change to the same issue that was never committed goes in too. The
-// message is "chore(cairn): <command> <id> (by <actor>)", where command is new, edit, rm, comment, retract, purge,
-// milestone new or milestone edit, and id is the issue's or the milestone's. git's own config names the author, and the
-// repository's hooks run. Each git step runs once, and git's automatic clean-up runs before the commit returns, never
-// in the background. When git fails (no git, no repository, git's own lock, a hook), or config.yml cannot be read after
-// a write that did not need it, the write stands and the command still succeeds, with the warning "not committed: <the
-// error>". But when git status then shows nothing left to commit at the path, another writer committed the change
-// first, and there is no warning, unless git ignores the path itself: git status shows nothing there and git add
-// refuses it, so it still warns. Ignored files inside the path do not count. A write that fails commits nothing, and
-// init commits only as init --own-branch describes.
+// git runs in the tracker's folder, first "git add -A -- <path> <the file written, when it is there>", then "git commit
+// -m <message> -- <path>", so nothing else is staged or committed, and an earlier change to the same issue that was
+// never committed goes in too. The message is "chore(cairn): <command> <id> (by <actor>)", where command is new, edit,
+// rm, comment, retract, purge, milestone new or milestone edit, and id is the issue's or the milestone's. git's own
+// config names the author, and the repository's hooks run. Each git step runs once, and git's automatic clean-up runs
+// before the commit returns, never in the background. When git fails (no git, no repository, git's own lock, a hook),
+// or config.yml cannot be read after a write that did not need it, the write stands and the command still succeeds,
+// with the warning "not committed: <the error>". But when git status then shows nothing left to commit at the path,
+// another writer committed the change first, and there is no warning, unless git ignores the file the write wrote: git
+// add refuses it and git status shows nothing there, so it still warns. Other ignored files inside the path do not
+// count. A write that fails commits nothing, and init commits only as init --own-branch describes.
 //
 // Similar issues: after new has filed its issue, it compares the new title with the title of every other issue in the
 // tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest score first,
@@ -105,9 +105,9 @@
 //
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
-//     nothing, when Env.Dir already has a .cairn, or when store.Find from Env.Dir reaches a tracker on its own branch,
-//     as a linked worktree reaches its main checkout's, with a message that names that tracker's folder; with or
-//     without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
+//     nothing, when Env.Dir already has a .cairn, with a message that says so when it holds no tracker, or when
+//     store.Find from Env.Dir reaches a tracker on its own branch, as a linked worktree reaches its main checkout's,
+//     with a message that names that tracker's folder; with or without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
@@ -504,10 +504,15 @@ func (c *call) openStore() (*store.Store, error) {
 	return s, err
 }
 
-// findStore is the tracker that store.Find reaches from Env.Dir, else, unless dirFlag was given, the global tracker
+// findStore is the tracker that store.Find reaches from Env.Dir with its links resolved, since the walk up needs the
+// folder's real parents and os.Getwd can name a link's own path, else, unless dirFlag was given, the global tracker
 // that the user config file names (store.Global).
 func (c *call) findStore() (*store.Store, error) {
-	s, err := store.Find(c.env.Dir)
+	dir, err := filepath.EvalSymlinks(c.env.Dir)
+	if err != nil {
+		return nil, err
+	}
+	s, err := store.Find(dir)
 	if !errors.Is(err, store.ErrNoTracker) || c.dirGiven {
 		return s, err
 	}

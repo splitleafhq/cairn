@@ -43,7 +43,7 @@ const (
 // 2.54.0 runs several at once, and they lose commits. Git before 2.47 knows only the second setting.
 var foreground = []string{"-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false"}
 
-// fallbackDefaults are the default branch's names when origin/HEAD names no local branch, in order.
+// fallbackDefaults are the default branch's names when there is no origin/HEAD, in order.
 var fallbackDefaults = []string{"main", "master"}
 
 // branchFields are the for-each-ref fields localBranches reads: the ref, its commit, the commit's committer date in
@@ -56,8 +56,9 @@ var branchFields = []string{"%(refname)", "%(objectname)", "%(committerdate:unix
 // to run git, or finding no default branch, is an error. A tracker on its own branch has no other branch to read, so
 // it returns none and runs no git.
 //
-// The default branch is the first of origin/HEAD's branch and fallbackDefaults that is a local branch. An active
-// branch is any other local branch, in any worktree, that:
+// The default branch is origin/HEAD's, at its local commit when there is a local branch of its name and else at
+// origin's, or without origin/HEAD the first of fallbackDefaults that is a local branch. An active branch is any other
+// local branch, in any worktree, that:
 //   - is not checked out here;
 //   - has a last commit less than activeWindow before now;
 //   - shares history with the default branch, and is not merged into it;
@@ -196,22 +197,27 @@ func (g gitRepo) localBranches() ([]localBranch, error) {
 	return branches, nil
 }
 
-// defaultBranch is the first of origin/HEAD's branch and fallbackDefaults that is in branches.
+// defaultBranch is the default branch, as branchIssues describes it. branches are the local ones.
 func (g gitRepo) defaultBranch(branches []localBranch) (localBranch, error) {
-	out, err := g.run("for-each-ref", "--format=%(symref)", originHEAD)
+	out, err := g.run("for-each-ref", "--format=%(objectname) %(symref)", originHEAD)
 	if err != nil {
 		return localBranch{}, err
 	}
-	var names []string
-	if origin, ok := strings.CutPrefix(strings.TrimSpace(string(out)), originPrefix); ok {
-		names = append(names, origin)
+	names := fallbackDefaults
+	commit, ref, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+	origin, ok := strings.CutPrefix(ref, originPrefix)
+	if ok {
+		names = []string{origin}
 	}
-	for _, name := range append(names, fallbackDefaults...) {
+	for _, name := range names {
 		if n := slices.IndexFunc(branches, func(b localBranch) bool { return b.name == name }); n >= 0 {
 			return branches[n], nil
 		}
 	}
-	return localBranch{}, fmt.Errorf("no default branch: %s names no local branch, and there is no %s", originHEAD,
+	if ok {
+		return localBranch{name: origin, commit: commit}, nil
+	}
+	return localBranch{}, fmt.Errorf("no default branch: there is no %s, %s", originHEAD,
 		strings.Join(fallbackDefaults, " or "))
 }
 
