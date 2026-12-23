@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/splitleafhq/cairn/internal/store"
 )
@@ -20,13 +23,20 @@ const (
 	excludeLine  = "/" + store.DirName // the code repository's ignore line for the tracker's folder
 	excludePath  = "info/exclude"      // where the code repository keeps ignore lines it does not commit
 	initMessage  = commitPrefix + "init"
+	initTemp     = store.DirName + "-tmp-init-" // starts the name of the folder where init makes the tracker
 
 	// fetchOrigin brings origin/cairn into a clone that follows other branches only.
 	fetchOrigin = "git fetch " + originName + " " + ownBranch + ":" + originRef
 )
 
+// originWait is how long init --own-branch waits for origin to say whether it has the branch. A test shortens it.
+var originWait = 10 * time.Second
+
 // identityKeys are the settings that name the author of a commit.
 var identityKeys = []string{"user.name", "user.email"}
+
+// notSet is git config --get's exit status for a setting that is not there.
+const notSet = 1
 
 // The modes of the exclude file and its folder when init makes them.
 const (
@@ -104,60 +114,91 @@ func (c *call) initOwnBranch() (output, error) {
 	if err := addExclude(exclude); err != nil {
 		return output{}, err
 	}
-	dir := filepath.Join(c.env.Dir, store.DirName)
-	if attach {
-		if _, err := g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, dir); err != nil {
-			return output{}, err
-		}
-		if err := g.copyIdentity(gitRepo{dir: dir}); err != nil {
-			return output{}, errors.Join(err, os.RemoveAll(dir))
-		}
-		return output{initJSON{Dir: dir, Branch: ownBranch}, "attached " + dir + " to " + originBranch + "\n"}, nil
-	}
-	s, err := store.Init(c.env.Dir)
+	// The tracker is made in a folder that nobody looks in and moved into place when it is whole. Another process could
+	// write to one made in place, and a failed setup would delete that write.
+	temp, err := os.MkdirTemp(c.env.Dir, initTemp)
 	if err != nil {
 		return output{}, err
 	}
-	// A tracker left half made would block the next init, so a failed setup removes it.
-	t := gitRepo{dir: s.Dir}
-	err = setUpOwnBranch(s, url)
+	defer os.RemoveAll(temp)
+	t := gitRepo{dir: filepath.Join(temp, store.DirName)}
+	dir := filepath.Join(c.env.Dir, store.DirName)
+	text := "initialized " + dir + " on branch " + ownBranch + "\n"
+	if attach {
+		text = "attached " + dir + " to " + originBranch + "\n"
+		_, err = g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, t.dir)
+	} else {
+		err = setUpOwnBranch(temp, url)
+	}
 	if err == nil {
 		err = g.copyIdentity(t)
 	}
 	if err != nil {
-		return output{}, errors.Join(err, os.RemoveAll(s.Dir))
+		return output{}, err
 	}
-	_, err = t.run("add", "-A")
-	if err == nil {
-		_, err = t.run("commit", "-q", "-m", initMessage)
+	if !attach {
+		_, err = t.run("add", "-A")
+		if err == nil {
+			_, err = t.run("commit", "-q", "-m", initMessage)
+		}
+		if err != nil {
+			c.warn(notCommittedPrefix + err.Error())
+		}
 	}
-	if err != nil {
-		c.warn(notCommittedPrefix + err.Error())
+	if err := os.Rename(t.dir, dir); err != nil {
+		if _, statErr := os.Lstat(dir); statErr == nil {
+			return output{}, store.ErrExists // another init was faster
+		}
+		return output{}, err
 	}
-	return output{initJSON{Dir: s.Dir, Branch: ownBranch}, "initialized " + s.Dir + " on branch " + ownBranch + "\n"}, nil
+	return output{initJSON{Dir: dir, Branch: ownBranch}, text}, nil
 }
 
 // refuseUnfetched is "exists" when origin has the branch cairn, which g has no copy of: a tracker made here would be a
-// second one, and could not be pushed over the first. When origin does not answer, it warns and lets init go on.
+// second one, and could not be pushed over the first. When origin does not answer in originWait, or only with a
+// password nobody is asked for, it warns and lets init go on.
 func (c *call) refuseUnfetched(g gitRepo) error {
-	out, err := g.run("ls-remote", originName, headsPrefix+ownBranch)
+	asking := gitRepo{dir: g.dir, env: g.quiet(), limit: originWait}
+	out, err := asking.run("ls-remote", originName, headsPrefix+ownBranch)
 	if err != nil {
 		c.warn(fmt.Sprintf("not checked whether %s has a branch %s: %v", originName, ownBranch, err))
 		return nil
 	}
-	if len(out) > 0 {
+	// git also lists a branch whose name only ends in the one asked for.
+	if slices.ContainsFunc(records(out, "\n"), func(line string) bool {
+		_, ref, _ := strings.Cut(line, "\t")
+		return ref == headsPrefix+ownBranch
+	}) {
 		return existsError(fmt.Sprintf("%s has a branch %s that this clone has not fetched: run %s, then cairn init --%s",
 			originName, ownBranch, fetchOrigin, flagOwnBranch))
 	}
 	return nil
 }
 
-// copyIdentity gives the repository to the author that g's own config sets, so commits in both are by the same one.
+// quiet is the environment in which git and ssh fail instead of asking a person, and in which the helper that git runs
+// for the network gives up by itself: stopping git does not stop it. What the user has set to answer for them stays:
+// git's own askpass program, and an ssh command, which then has to be quiet by itself.
+func (g gitRepo) quiet() []string {
+	seconds := fmt.Sprint(int(originWait.Seconds()))
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "SSH_ASKPASS=",
+		"GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=" + seconds}
+	_, err := g.run("config", "--get", "core.sshCommand")
+	if err != nil && os.Getenv("GIT_SSH_COMMAND") == "" && os.Getenv("GIT_SSH") == "" {
+		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout="+seconds)
+	}
+	return env
+}
+
+// copyIdentity gives the repository to the author that g's own config sets, in its file or in one it includes, so
+// commits in both are by the same one.
 func (g gitRepo) copyIdentity(to gitRepo) error {
 	for _, key := range identityKeys {
-		out, err := g.run("config", "--local", "--get", key)
+		out, err := g.run("config", "--local", "--includes", "--get", key)
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == notSet {
+			continue // git's global config serves both
+		}
 		if err != nil {
-			continue // not set there, so git's global config serves both
+			return err
 		}
 		if _, err := to.run("config", key, strings.TrimSuffix(string(out), "\n")); err != nil {
 			return err
@@ -166,9 +207,13 @@ func (g gitRepo) copyIdentity(to gitRepo) error {
 	return nil
 }
 
-// setUpOwnBranch turns commit on write on in s and makes s's folder a git repository on ownBranch, with url, when it
-// is not empty, as its origin and the upstream of ownBranch.
-func setUpOwnBranch(s *store.Store, url string) error {
+// setUpOwnBranch makes a tracker in dir, with commit on write on, and its folder a git repository on ownBranch, with
+// url, when it is not empty, as its origin and the upstream of ownBranch.
+func setUpOwnBranch(dir, url string) error {
+	s, err := store.Init(dir)
+	if err != nil {
+		return err
+	}
 	cfg, err := s.Config()
 	if err != nil {
 		return err
