@@ -34,8 +34,8 @@
 //   - 1: "no_tracker" (no .cairn here or above, and no global tracker), "exists" (init where .cairn exists or another tracker would be
 //     hidden, or milestone new for an id that has a file), "error" (anything else).
 //   - 2: "usage": an unknown command or flag, a missing or extra argument, a missing value, or a value in the wrong
-//     form, including a bad date, a status not in the config, a tag whose group is not in the config, and a write
-//     with no actor.
+//     form, including a bad date, a status not in the config, a tag whose group is not in the config, a title that
+//     breaks the title rule, and a write with no actor.
 //   - 4: "not_found": no issue, comment or milestone with that id, including an id that is not valid. The message names
 //     the id that was not found.
 //
@@ -90,6 +90,17 @@
 // <the error>", and issues that could not be read is "similar issues not checked: <the error>". Nothing is
 // compared, and no endpoint asked, when the tracker holds no other issue that counts.
 //
+// Title rule: a title is a short, imperative summary of the work. new and edit --title check a new or changed title
+// only; an edit that does not change the title never checks it. A title that breaks the shape is a usage error that
+// lists every violation with the measured length and how to fix it: over 80 characters, counted as runes, so one
+// emoji is one character; a cairn:<id> token; or a #<digits> token. A token matches whatever its case. A title that
+// only bends the style is accepted, with one warning on stderr and in the envelope's "warnings": for a name put before
+// the title, one or two words with a colon and a space ("Exporter: keep the last row"), or else for a first word that
+// may not be a verb. The verb check is a heuristic: a first word that is a function word ("the", "this", "my") or ends
+// in a noun or adjective suffix ("-tion", "-ment", "-ous") warns, except for verbs with such an ending ("document"),
+// and no other first word does. A question word may start a research item. There is no --force. The style warning of
+// new comes before the similar-issue warnings.
+//
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
 //     nothing, when Env.Dir already has a .cairn, or when store.Find from Env.Dir reaches a tracker on its own branch,
@@ -119,11 +130,14 @@
 //     "exists", and the other's tracker stays as it is, ignored only when it is on its own branch.
 //   - new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with the
 //     config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
-//     The title must not be blank. A non-empty body that does not end in "\n" gets one. Repeated tags are kept once.
+//     The title must not be blank, and the title rule applies, as "Title rule" above says. A non-empty body that
+//     does not end in "\n" gets one. Repeated tags are kept once.
 //     A config with no statuses is an "error". Then it warns of the nearest existing issues, as "Similar issues"
 //     above says. Text: the id and "\n". Data: the issue.
 //   - edit <id> [--title t] [--body text] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]: changes
-//     only what is given, and at least one change is required. "+t" or "t" adds a tag (no duplicates), "-t" removes
+//     only what is given, and at least one change is required. A --title that changes the issue's title is checked
+//     by the title rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag
+//     (no duplicates), "-t" removes
 //     it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An empty
 //     --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
 //   - rm <id>: deletes the issue folder, comments included. Text: "removed <id>\n". Data: {"id": id}.
@@ -597,6 +611,7 @@ func (c *call) exec(name string, cmd command, args []string) (output, error) {
 	}
 	c.writes = cmd.writes
 	out, err := cmd.run(c)
+	given := len(c.warnings)
 	if err == nil && c.wrote != nil {
 		c.commit(name)
 	}
@@ -604,8 +619,8 @@ func (c *call) exec(name string, cmd command, args []string) (output, error) {
 		c.unlock()
 	}
 	if err == nil && c.then != nil {
-		committed := c.warnings // the commit's warning comes last, as the package doc says
-		c.warnings = nil
+		committed := slices.Clone(c.warnings[given:]) // the commit's warning comes last, as the package doc says
+		c.warnings = c.warnings[:given]
 		c.then()
 		c.warnings = append(c.warnings, committed...)
 	}

@@ -189,6 +189,8 @@ counts issues as archived only once its `statuses` list `archived`.
 `cairn search --meaning`, `cairn pull` and `cairn push` are in the table above but are not built yet. They come in
 later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn help` lists only what is built.
 
+- `new` and `edit --title` check a new or changed title against the title rule below; an edit that does not change
+  the title never checks it.
 - Every write takes `--as <actor>` and, optionally, `--persona <p>` and `--model <m>`. The actor can also come from the
   `CAIRN_ACTOR` environment variable. `new` and `comment` record all three as `by`, `persona` and `model`; `retract`
   records the actor as `retracted_by`.
@@ -217,6 +219,7 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
 ## Rules
 An agent with only the binary learns these from `cairn help`:
 - cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.
+- A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).
 - Comment on an issue someone else owns rather than editing it: comments never conflict across branches.
 - evidence needs --source, decision quotes the owner, result says what was done.
 - To close an issue, add a result comment, then cairn edit <id> --status done.
@@ -286,6 +289,22 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   what 7dys adds on that issue as evidence, then run: cairn rm 7dys`.
 - A score of 0 is not listed. Nothing in the check can make `new` fail.
 - The warnings are the list. `new`'s data stays the issue.
+
+## Title rule
+A title is a short, imperative summary of the work. `new` and `edit --title` check a new or changed title, and never
+a title an edit leaves as it is. A title that breaks the shape is a usage error (exit 2) that lists every violation
+together with the measured length and how to fix it; a title that only bends the style is accepted, with a warning on
+stderr and in the JSON `warnings`. There is no `--force`.
+
+- Refused: a title over 80 characters, counted as runes, so one emoji is one character; a `cairn:<id>` token; and a
+  `#<digits>` token. A token is caught whatever its case.
+- Warned: a name put before the title, one or two words with a colon and a space (`Exporter: keep the last row`), or
+  else a first word that may not be a verb. After three words or more, a colon is part of the sentence. The verb check
+  is a heuristic: a first word that is a function word ("the", "this", "my") or ends in a noun or adjective suffix
+  ("-tion", "-ment", "-ous") warns, except for verbs with such an ending ("document"), and no other first word does. A
+  research item may start with "which", "why" or "how".
+
+The rule covers issue titles only: `milestone new` and `milestone edit` still check only that the title is not blank.
 
 ## Board
 `cairn board` is the tracker as a board for a person to look at, as `ls` and `show` are for an agent. It only reads.
