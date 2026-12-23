@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/splitleafhq/cairn/internal/model"
@@ -166,8 +165,8 @@ func runTags(c *call) (output, error) {
 }
 
 func runSearch(c *call) (output, error) {
-	query := strings.Join(c.args, " ")
-	if len(words.Split(query)) == 0 {
+	terms := words.Split(strings.Join(c.args, " "))
+	if len(terms) == 0 {
 		return output{}, usageError("search query has no words")
 	}
 	limit, err := c.limit()
@@ -192,67 +191,83 @@ func runSearch(c *call) (output, error) {
 	for n, i := range issues {
 		issueIDs[n] = i.ID
 	}
-	var searched atomic.Int64
-	found := make([][]string, len(issues)) // the query's words found in each issue
+	docs := make([]searchDoc, len(issues))
 	err = s.EachComments(issueIDs, func(n int, comments []model.Comment) {
-		searched.Add(1)
-		found[n] = words.Common(query, searchText(issues[n], comments))
+		docs[n] = newSearchDoc(issues[n], comments, terms)
 	})
 	if err != nil {
 		return output{}, err
 	}
-	var hits []searchHit
-	for n, i := range issues {
-		if len(found[n]) > 0 {
-			hits = append(hits, searchHit{issue: i, words: found[n]})
-		}
-	}
-	rankHits(hits, int(searched.Load()))
+	hits := rank(docs, len(terms))
 	hits = keep(c, hits, limit, false)
 	data := make([]searchJSON, len(hits))
 	var text strings.Builder
 	for n, hit := range hits {
-		data[n] = searchJSON{issueSummary(hit.issue), len(hit.words)}
-		text.WriteString(line("%s\t%d\t%s", hit.issue.ID, len(hit.words), hit.issue.Title))
+		data[n] = searchJSON{issueSummary(hit.issue), hit.matches}
+		text.WriteString(line("%s\t%d\t%s", hit.issue.ID, hit.matches, hit.issue.Title))
 	}
 	return output{data, text.String()}, nil
 }
 
-// searchHit is an issue search found.
-type searchHit struct {
-	issue model.Issue
-	words []string // the query's words found in it
-	score int
+// searchDoc is an issue as search ranks it.
+type searchDoc struct {
+	issue   model.Issue
+	length  int   // how many words its text has, 0 when it was removed before it was read
+	counts  []int // how many times it has each term of the query, each one in the title counted titleWeight times
+	matches int   // how many of the terms it has
+	score   float64
 }
 
+// The constants of BM25, as SQLite's FTS5 has them, and the title's weight.
 const (
-	titleWeight = 2   // how many times more a word counts when the issue's title has it
-	scoreUnit   = 1e6 // scores are whole numbers of millionths, so equal ones stay equal in whatever order they add up
+	k1          = 1.2  // how fast a term said again stops adding to the score
+	b           = 0.75 // how much a long text counts against an issue
+	titleWeight = 2
 )
 
-// rankHits sorts hits best first, out of the number of issues searched. A hit's score adds up its words, each counted
-// by how rare it is, as the inverse document frequency log(1 + searched/issues with the word), and titleWeight times
-// over when the title has it. Between equal scores the newest issue comes first.
-func rankHits(hits []searchHit, searched int) {
-	issuesWith := map[string]int{}
-	for _, h := range hits {
-		for _, w := range h.words {
-			issuesWith[w]++
+func newSearchDoc(i model.Issue, comments []model.Comment, terms []string) searchDoc {
+	d := searchDoc{issue: i}
+	d.counts, d.length = words.Count(terms, searchText(i, comments))
+	inTitle, _ := words.Count(terms, i.Title)
+	for t, n := range inTitle {
+		d.counts[t] += (titleWeight - 1) * n
+		if d.counts[t] > 0 {
+			d.matches++
 		}
 	}
-	for n, h := range hits {
-		inTitle := words.Split(h.issue.Title)
-		for _, w := range h.words {
-			weight := int(math.Round(scoreUnit * math.Log(1+float64(searched)/float64(issuesWith[w]))))
-			if slices.Contains(inTitle, w) {
-				weight *= titleWeight
+	return d
+}
+
+// rank returns the docs that have any of the terms, scored by BM25 and sorted best first. Between equal scores the
+// newest issue comes first.
+func rank(docs []searchDoc, terms int) []searchDoc {
+	searched, length := 0, 0
+	docsWith := make([]int, terms)
+	for _, d := range docs {
+		if d.length == 0 {
+			continue
+		}
+		searched++
+		length += d.length
+		for t, n := range d.counts {
+			if n > 0 {
+				docsWith[t]++
 			}
-			hits[n].score += weight
 		}
 	}
-	slices.SortFunc(hits, func(a, b searchHit) int {
+	hits := slices.DeleteFunc(docs, func(d searchDoc) bool { return d.matches == 0 })
+	for h, d := range hits {
+		norm := k1 * (1 - b + b*float64(d.length)*float64(searched)/float64(length))
+		for t, n := range d.counts {
+			with := float64(docsWith[t])
+			rarity := math.Log(1 + (float64(searched)-with+0.5)/(with+0.5))
+			hits[h].score += rarity * float64(n) * (k1 + 1) / (float64(n) + norm)
+		}
+	}
+	slices.SortFunc(hits, func(a, b searchDoc) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), store.CompareIssues(b.issue, a.issue))
 	})
+	return hits
 }
 
 // owed reports whether the latest active decision among comments has no active result with a later at.

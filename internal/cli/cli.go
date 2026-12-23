@@ -205,10 +205,10 @@
 //     words.Split of it; a query with no words is a usage error. Archived issues, as ls reads them, are left out
 //     unless --archived is given; closed ones are searched. An issue's matches are the query words found among the
 //     words of its title, its body, and the bodies and sources of its active comments; tags are not searched. Issues
-//     with at least one match are listed by score, highest first, then newest first. The score adds up the matches,
-//     each counted as log(1 + the issues searched / those with the word), and twice that when the title has the word.
-//     Text: one "<id>\t<matches>\t<title>\n" line each. Data: a list of issues without "body", each with "matches"
-//     added (an empty list, never null, when nothing matches).
+//     with at least one match are listed by score, highest first, then newest first. The score is BM25 over that text,
+//     with k1 = 1.2, b = 0.75 and each word in the title counted twice. Text: one "<id>\t<matches>\t<title>\n" line
+//     each. Data: a list of issues without "body", each with "matches" added (an empty list, never null, when nothing
+//     matches).
 //   - board [--html <file>]: the issues in a column for each status, as internal/board lays them out: the config's
 //     statuses in its order, empty ones too, then any other status an issue has, in byte order. A column holds its
 //     issues with the last update first, and is collapsed when the config's closed or archived names its status.
