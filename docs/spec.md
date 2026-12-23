@@ -338,6 +338,7 @@ default. A word is what is between white space.
     failure that was seen.
   - Those two may also be written as headings (`## Done when`) or in bold, in any case. A heading
     ends the section before it, and other sections may stand between them or after.
+  - In a block of code nothing is a heading or a list. The block can be the source, such as a log.
 - `issue_max_words: N` is the most words the body of a new issue may have.
 - `comment_max_words: N` is the most words a comment should have.
 

@@ -26,7 +26,7 @@ const (
 const (
 	noStory  = `start with "As <who>, I want <what>, so that <why>."`
 	noDone   = `list what done means under "Done when:", one "- " line each, before the source`
-	noSource = `end with "Source:" and the owner's words or the failure that was seen`
+	noSource = `after "Done when:", put "Source:" and the owner's words or the failure that was seen`
 )
 
 // With issue_format story, new refuses a body that is not a user story with what done means and a source, and says

@@ -15,7 +15,7 @@ import (
 const (
 	wantStory  = `start with "As <who>, I want <what>, so that <why>."`
 	wantDone   = `list what done means under "Done when:", one "- " line each, before the source`
-	wantSource = `end with "Source:" and the owner's words or the failure that was seen`
+	wantSource = `after "Done when:", put "Source:" and the owner's words or the failure that was seen`
 )
 
 // The parts of a body in model.FormatStory. The two sections go by their headings in lowercase.
