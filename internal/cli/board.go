@@ -38,10 +38,7 @@ func runBoard(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	if !filepath.IsAbs(file) {
-		// Not filepath.Join: it would drop a ".." that follows a link, as -C's reading of its folder does not.
-		file = c.env.Dir + string(filepath.Separator) + file
-	}
+	file = c.env.path(file)
 	if fi, err := os.Stat(file); err == nil && fi.IsDir() {
 		return output{}, fmt.Errorf("%s is a folder, not a file", file)
 	}
