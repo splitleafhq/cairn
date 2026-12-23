@@ -97,6 +97,24 @@ func (r *reader) number(key string) int {
 	return n
 }
 
+// positive returns the key's integer, which must be at least 1 when the key is present, or 0 when it is absent.
+func (r *reader) positive(key string) int {
+	n := r.number(key)
+	if _, ok := r.field(key, false); ok && n < 1 {
+		r.fail(fmt.Errorf("model: bad %s %d: want 1 or more", key, n))
+	}
+	return n
+}
+
+// oneOf returns the key's value, which must be want when the key is present, or "" when it is absent.
+func (r *reader) oneOf(key, want string) string {
+	f, ok := r.field(key, false)
+	if ok && f.Value != want {
+		r.fail(fmt.Errorf("model: bad %s %q: want %s", key, f.Value, want))
+	}
+	return f.Value
+}
+
 // How a boolean is written.
 const (
 	textTrue  = "true"
