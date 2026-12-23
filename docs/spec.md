@@ -332,7 +332,8 @@ default. A word is what is between white space.
   - It starts with the story, in one paragraph: "As", "I want" and "so that", in that order.
   - "Done when" has a list with at least one item. "Source" comes after it and is not empty: the owner's words, or the
     failure that was seen.
-  - Those two may also be written as headings (`## Done when`) or in bold, in any case. Other sections may stand between.
+  - Those two may also be written as headings (`## Done when`) or in bold, in any case. A heading
+    ends the section before it, and other sections may stand between them or after.
 - `issue_max_words: N` is the most words the body of a new issue may have.
 - `comment_max_words: N` is the most words a comment should have.
 

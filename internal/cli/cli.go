@@ -568,7 +568,7 @@ func (c *call) dispatch(args []string) (output, error) {
 	help := wantsHelp(args) || len(args) > 2 && args[0] == dirFlag && args[2] == helpCommand
 	args, err := c.chdir(args)
 	if help {
-		return runHelp(c) // whatever is wrong with the folder
+		return runHelp(c, err)
 	}
 	if err != nil {
 		return output{}, err

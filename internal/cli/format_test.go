@@ -25,7 +25,7 @@ const (
 // What an issue body in the format "story" is refused for.
 const (
 	noStory  = `start with "As <who>, I want <what>, so that <why>."`
-	noDone   = `list what done means under "Done when:", one "- " line each`
+	noDone   = `list what done means under "Done when:", one "- " line each, before the source`
 	noSource = `end with "Source:" and the owner's words or the failure that was seen`
 )
 
@@ -42,12 +42,23 @@ func TestIssueFormat(t *testing.T) {
 		{"bold headings", want + "\n\n**Done when**:\n* It has every row.\n\n**Source:** a log\n", nil},
 		{"wrapped, with a section between", "As an agent,\nI want the last row,\nso that totals add up.\n\nCause: a loop.\n\n" +
 			"done when:\n- It has every row.\n\nsource: a log\n", nil},
+		{"line ends as on Windows", strings.ReplaceAll(want+"\n\n## Done when\n- It has it.\n\n## Source\nA log.\n", "\n", "\r\n"), nil},
+		{"other bullets and bold", want + "\n__Done when__\n+ It has it.\n__Source:__ a log\n", nil},
+		{"other numbers, and a section at the end", want + "\n## Done when\n1) It has it.\n## Source\nA log.\n## Notes\nNone.\n", nil},
+		{"a source in bold", want + "\n\nDone when:\n- It has it.\n\nSource:\n**\"rows are missing\"**\n", nil},
 		{"no body", "", []string{noStory, noDone, noSource}},
 		{"plain text", "The last row is missing.", []string{noStory, noDone, noSource}},
 		{"no reason", "As the owner, I want the last row.\n\nDone when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"the story after a heading", "## Need\n" + story, []string{noStory}},
 		{"the story over two paragraphs", "As the owner, I want the last row.\n\nThis is so that totals add up.\n\n" +
 			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
+		{"two paragraphs parted by a space", "As the owner, I want the last row.\n \nThis is so that totals add up.\n\n" +
+			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
+		{"the reason in the list", "As the owner, I want the last row.\n## Done when\n- It is there, so that totals add up.\n\n" +
+			"Source: a log\n", []string{noStory}},
+		{"empty sections before another with a list", want + "\n\n## Done when\n\n## Source\n\n## Notes\n- a note\n",
+			[]string{noDone, noSource}},
+		{"the same in bold", want + "\n\n**Done when:**\n\n**Notes:**\n- a note\n\n**Source:** a log\n", []string{noDone}},
 		{"done in a sentence", want + "\n\nDone when: it has every row.\n\nSource: a log\n", []string{noDone}},
 		{"an empty list", want + "\n\nDone when:\n- \n\nSource: a log\n", []string{noDone}},
 		{"the list under another heading", want + "\n\nDone when:\n\nSource:\n- a log\n", []string{noDone}},
@@ -127,7 +138,8 @@ func TestHelpFormat(t *testing.T) {
 	}
 	tr.writeConfig("---\nissue_format: story\nissue_max_words: 200\ncomment_max_words: 150\n---\n")
 	want := append(slices.Clone(helpRules),
-		`In this tracker, cairn new refuses a body that does not `+noStory+`, `+noDone+`, and `+noSource+`.`,
+		"In this tracker, write the body of a new issue so: "+noStory+" Then "+noDone+". Then "+noSource+
+			". cairn new refuses a body that lacks any of these.",
 		"In this tracker, cairn new refuses a body of more than 200 words.",
 		"In this tracker, a comment is at most 150 words. A longer one is kept, with a warning.")
 	if got := rules(tr, "help"); !reflect.DeepEqual(got, want) {
@@ -136,6 +148,10 @@ func TestHelpFormat(t *testing.T) {
 	outside := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
 	if got := rules(outside, "-C", tr.dir, "help"); !reflect.DeepEqual(got, want) {
 		t.Errorf("-C: got  %q\nwant %q", got, want)
+	}
+	_, plain, _ := outside.run("help")
+	if code, out, errOut := tr.run("-C", "missing", "help"); code != 0 || out != plain || errOut != "" {
+		t.Errorf("-C with a missing folder: exit %d, %q, %q, want the plain rules", code, out, errOut)
 	}
 	tr.writeConfig("---\nissue_format: poem\n---\n")
 	if got := rules(tr, "help"); !reflect.DeepEqual(got, helpRules) {

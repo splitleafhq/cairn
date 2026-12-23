@@ -11,10 +11,11 @@ func runVersion(c *call) (output, error) {
 	return output{versionJSON{Version: c.env.Version}, "cairn " + c.env.Version + "\n"}, nil
 }
 
-// runHelp prints the help, with the writing rules of the tracker it is run in, if there is one it can read.
-func runHelp(c *call) (output, error) {
+// runHelp prints the help, with the writing rules of the tracker the command would use, if there is one it can read.
+// dirErr is what is wrong with the folder of dirFlag: there is no such tracker then.
+func runHelp(c *call, dirErr error) (output, error) {
 	rules := slices.Clone(agentRules)
-	if s, err := c.findStore(); err == nil {
+	if s, err := c.findStore(); err == nil && dirErr == nil {
 		if cfg, err := s.Config(); err == nil {
 			rules = append(rules, writingRules(cfg)...)
 		}
