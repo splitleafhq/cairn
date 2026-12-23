@@ -231,6 +231,9 @@ func TestReadIssue(t *testing.T) {
 	if _, cs, err := ReadIssue("7f3k", folder("issue.md", "c-0001.md")); err != nil || len(cs) != 1 {
 		t.Errorf("a comment the folder does not list: %d comments, %v", len(cs), err)
 	}
+	if _, cs, err := ReadIssue("7f3k", folder("issue.md", "c-0001.md", "c-0003.md")); err != nil || len(cs) != 1 {
+		t.Errorf("a comment purged since the folder was listed: %d comments, %v", len(cs), err)
+	}
 	if _, _, err := ReadIssue("7f3k", folder("c-0001.md")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no issue.md: %v", err)
 	}
