@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/splitleafhq/cairn/internal/doc"
 	"github.com/splitleafhq/cairn/internal/id"
@@ -298,18 +297,25 @@ const MaxReaders = 8
 // more, and it returns the error of the lowest n that failed: every lower one had started, so that is always the same.
 func atOnce(count int, do func(n int) error) error {
 	errs := make([]error, count)
-	var next atomic.Int64
-	var failed atomic.Bool
+	next, failed := 0, false
+	var mu sync.Mutex // guards next and failed together, so that nothing starts once failed is set
+	start := func() (n int, ok bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if failed || next == count {
+			return 0, false
+		}
+		next++
+		return next - 1, true
+	}
 	var wg sync.WaitGroup
 	for range min(MaxReaders, count) {
 		wg.Go(func() {
-			for !failed.Load() {
-				n := int(next.Add(1)) - 1
-				if n >= count {
-					return
-				}
+			for n, ok := start(); ok; n, ok = start() {
 				if errs[n] = do(n); errs[n] != nil {
-					failed.Store(true)
+					mu.Lock()
+					failed = true
+					mu.Unlock()
 				}
 			}
 		})
