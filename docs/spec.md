@@ -32,8 +32,8 @@ no editor, JSON on request.
 
 ### Write lock
 - A write (`new`, `edit`, `rm`, `comment`, `retract`, `purge`, `milestone new`, `milestone edit`) holds the tracker's
-  lock from before it first reads until its commit is done. Another write to the same tracker waits for it. Reading
-  takes no lock.
+  lock from before it first reads the tracker until its commit is done. Another write to the same tracker waits for it.
+  Reading takes no lock.
 - The lock is the operating system's (`flock`) on `.cairn/.cairn-tmp-lock`. It ends with the process that holds it, so
   a write that is killed blocks nobody, and the file that stays behind means nothing.
 - A write waits at most 30 seconds. Then it changes nothing and exits 1 with a message that says so, and the caller

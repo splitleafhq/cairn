@@ -29,6 +29,10 @@ func runComment(c *call) (output, error) {
 	if kind == model.KindEvidence && blank(source) {
 		return output{}, usageError("evidence requires --source")
 	}
+	actor, err := c.actor() // before the text, which can wait for standard input
+	if err != nil {
+		return output{}, err
+	}
 	text, _, err := c.text()
 	if err != nil {
 		return output{}, err
@@ -38,10 +42,6 @@ func runComment(c *call) (output, error) {
 	}
 	if blank(text) {
 		return output{}, usageError("comment text must not be blank")
-	}
-	actor, err := c.actor()
-	if err != nil {
-		return output{}, err
 	}
 	s, err := c.openStore()
 	if err != nil {

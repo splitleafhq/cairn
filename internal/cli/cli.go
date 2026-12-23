@@ -486,7 +486,7 @@ const (
 )
 
 // openStore opens the tracker a command uses, as findStore finds it, and for a write takes its write lock, which exec
-// releases. A write calls it before it reads anything.
+// releases. A write calls it before it reads anything of the tracker's.
 func (c *call) openStore() (*store.Store, error) {
 	s, err := c.findStore()
 	if err != nil || !c.writes {

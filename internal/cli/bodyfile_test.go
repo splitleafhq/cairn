@@ -20,20 +20,26 @@ func TestBodyFile(t *testing.T) {
 	if err := os.WriteFile(file, []byte(shellText), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, from := range []string{"body.md", file, "-"} {
-		tr.stdin = strings.NewReader(shellText)
-		i := tr.issue("new", "Keep the text as it is", "--body-file", from)
-		if i.Body != shellText {
-			t.Errorf("new --body-file %s: body %q", from, i.Body)
+	for title, from := range map[string]string{"relative": "body.md", "absolute": file, "piped": "-"} {
+		want := shellText
+		if from == "-" {
+			want = "From standard input: " + shellText
 		}
-		tr.write("edit", i.ID, "--body", "other")
-		tr.stdin = strings.NewReader(shellText)
-		if got := tr.issue("edit", i.ID, "--body-file", from); got.Body != shellText {
+		tr.stdin = strings.NewReader(want)
+		id := tr.write("new", title, "--body-file", from)
+		if got := tr.issue("show", id); got.Body != want {
+			t.Errorf("new --body-file %s: body %q", from, got.Body)
+		}
+		tr.write("edit", id, "--body", "other")
+		tr.stdin = strings.NewReader(want)
+		tr.write("edit", id, "--body-file", from)
+		if got := tr.issue("show", id); got.Body != want {
 			t.Errorf("edit --body-file %s: body %q", from, got.Body)
 		}
-		tr.stdin = strings.NewReader(shellText)
-		if got := tr.comment("comment", i.ID, "--kind", "result", "--body-file", from); got.Comment.Body != shellText {
-			t.Errorf("comment --body-file %s: body %q", from, got.Comment.Body)
+		tr.stdin = strings.NewReader(want)
+		tr.write("comment", id, "--kind", "result", "--body-file", from)
+		if got := tr.comments(id); len(got) != 1 || got[0].Body != want {
+			t.Errorf("comment --body-file %s: %+v", from, got)
 		}
 	}
 }
@@ -63,6 +69,9 @@ func TestBodyFileRefused(t *testing.T) {
 		{"comment", id, "--kind", "result", "--body-file", "."},
 	} {
 		tr.wantError(1, "error", args...)
+	}
+	if got := tr.issue("show", id); got.Body != "first\n" {
+		t.Errorf("a refused edit left the body %q", got.Body)
 	}
 	if got := tr.list("ls"); len(got) != 1 {
 		t.Errorf("a refused new added an issue: %v", got)
