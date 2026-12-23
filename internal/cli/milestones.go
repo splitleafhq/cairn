@@ -43,7 +43,7 @@ func runMilestones(c *call) (output, error) {
 	slices.SortFunc(data, compareMilestones)
 	var text strings.Builder
 	for _, m := range data {
-		fmt.Fprintf(&text, "%s\t%s\t%d\t%s\n", m.ID, m.Due, m.Issues, m.Title)
+		text.WriteString(line("%s\t%s\t%d\t%s", m.ID, m.Due, m.Issues, m.Title))
 	}
 	return output{data, text.String()}, nil
 }
@@ -109,7 +109,7 @@ func runMilestoneNew(c *call) (output, error) {
 		return output{}, err
 	}
 	c.wroteMilestone(s, m.ID)
-	return output{milestoneData(m), m.ID + "\n"}, nil
+	return output{milestoneData(m), line("%s", m.ID)}, nil
 }
 
 func runMilestoneEdit(c *call) (output, error) {
@@ -159,5 +159,5 @@ func runMilestoneEdit(c *call) (output, error) {
 		return output{}, err
 	}
 	c.wroteMilestone(s, m.ID)
-	return output{milestoneData(m), m.ID + "\n"}, nil
+	return output{milestoneData(m), line("%s", m.ID)}, nil
 }

@@ -132,11 +132,11 @@ func runLs(c *call) (output, error) {
 		if withBranches {
 			data[n].Branch = &v.branch
 		}
-		fmt.Fprintf(&text, "%s\t%s\t%s", v.issue.ID, v.issue.Status, v.issue.Title)
+		row := []string{v.issue.ID, v.issue.Status, v.issue.Title}
 		if v.branch != "" {
-			fmt.Fprintf(&text, "\t%s", v.branch)
+			row = append(row, v.branch)
 		}
-		text.WriteString("\n")
+		text.WriteString(line("%s", strings.Join(row, "\t")))
 	}
 	return output{data, text.String()}, nil
 }
@@ -160,7 +160,7 @@ func runTags(c *call) (output, error) {
 	var text strings.Builder
 	for _, t := range slices.Sorted(maps.Keys(counts)) {
 		data = append(data, tagJSON{Tag: t, Count: counts[t]})
-		fmt.Fprintf(&text, "%s\t%d\n", t, counts[t])
+		text.WriteString(line("%s\t%d", t, counts[t]))
 	}
 	return output{data, text.String()}, nil
 }
@@ -213,7 +213,7 @@ func runSearch(c *call) (output, error) {
 	var text strings.Builder
 	for n, hit := range hits {
 		data[n] = searchJSON{issueSummary(hit.issue), len(hit.words)}
-		fmt.Fprintf(&text, "%s\t%d\t%s\n", hit.issue.ID, len(hit.words), hit.issue.Title)
+		text.WriteString(line("%s\t%d\t%s", hit.issue.ID, len(hit.words), hit.issue.Title))
 	}
 	return output{data, text.String()}, nil
 }
