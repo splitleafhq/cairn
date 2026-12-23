@@ -251,15 +251,24 @@ func blob(commit, p string) string {
 // gives, such as commit on write's ":(literal)" path, means the same in every environment.
 var pathspecEnv = []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
 
-// run runs git with args and returns what it prints on stdout. A failure is an error that holds git's stderr on one
-// line, and unwraps to the *exec.ExitError when git ran.
+// repoEnv names the variables that tie git to one repository, whatever folder it runs in. Git sets some of them for
+// its hooks and aliases. run leaves them out, so a write from a hook of the code repository still commits in the
+// tracker's. The list is what git drops when it goes into another repository (sanitize_repo_env in its
+// run-command.c): git rev-parse --local-env-vars without GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT, which carry
+// settings.
+var repoEnv = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_DIR", "GIT_GRAFT_FILE",
+	"GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
+	"GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE"}
+
+// run runs git with args in g's folder and returns what it prints on stdout. A failure is an error that holds git's
+// stderr on one line, and unwraps to the *exec.ExitError when git ran.
 func (g gitRepo) run(args ...string) ([]byte, error) {
 	cmd := exec.Command(gitCommand, args...)
 	cmd.Dir = g.dir
 	cmd.Args = slices.Insert(cmd.Args, 1, foreground...)
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(pathspecEnv, k)
+		return slices.Contains(pathspecEnv, k) || slices.Contains(repoEnv, k)
 	})
 	out, err := cmd.Output()
 	if err == nil {

@@ -303,6 +303,8 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
 
 ## Branches
 - By default, commands read the current checkout only. Only `--branches`, commit on write and `init` (below) run git.
+  Git works on the repository of the folder Cairn runs it in, whatever `GIT_DIR` and the like say, so a write from a
+  hook or an alias of the code repository still commits where the tracker is.
 - `ls --branches` and `show --branches` add what active branches committed. The default branch is the one
   `origin/HEAD` names, else `main`, else `master`. An active branch is a local branch, in any worktree, that:
   - is not the default branch or the branch checked out here;

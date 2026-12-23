@@ -131,7 +131,8 @@
 //     it keeps the issues whose status is s, whatever s is. Text: one "<id>\t<status>\t<title>\n" line per issue.
 //     Data: a list of issues without "body" (an empty list, never null).
 //   - --branches, on ls and show, adds what active branches committed, as branchIssues reads it. Without it, commit on
-//     write and init, Cairn never runs git. With it, failing to read git (no git, no repository, no default branch) is
+//     write and init, Cairn never runs git; and git never gets GIT_DIR and the like from Cairn's environment
+//     (repoEnv). With --branches, failing to read git (no git, no repository, no default branch) is
 //     an "error", and a branch file that cannot be read or does not parse is a warning that names the branch and the
 //     issue. On a tracker on its own branch it adds nothing and runs no git.
 //   - ls --branches: the checkout's rows, then the branch versions, all through the same filters, with the

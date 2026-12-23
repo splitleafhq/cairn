@@ -273,3 +273,26 @@ func TestInitOwnBranchCommitFails(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Git sets GIT_DIR, and for a commit GIT_INDEX_FILE, for a hook it runs in a linked worktree. A write that the hook
+// starts still commits in the tracker's repository, and the code's branch and index stay as they were.
+func TestWriteFromAHookOfTheCode(t *testing.T) {
+	tr := codeClone(t)
+	tr.write("init", "--own-branch")
+	head := tr.git("rev-parse", "HEAD")
+	gitDir := filepath.Join(tr.dir, ".git")
+	t.Setenv("GIT_DIR", gitDir)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
+	issueID := tr.write("new", "first")
+	os.Unsetenv("GIT_DIR") // the test's own git calls take them too
+	os.Unsetenv("GIT_INDEX_FILE")
+	if s := tr.git("-C", ".cairn", "log", "-1", "--format=%s"); s != "chore(cairn): new "+issueID+" (by alice)\n" {
+		t.Errorf("the tracker's last commit %q", s)
+	}
+	if got := tr.git("rev-parse", "HEAD"); got != head {
+		t.Errorf("the write went to the code's branch: %q", tr.git("log", "--format=%s"))
+	}
+	if st := tr.status(); st != nil {
+		t.Errorf("the code repository's status %q", st)
+	}
+}
