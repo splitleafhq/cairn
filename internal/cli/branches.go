@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -157,7 +158,9 @@ func issuePath(p string) (issueID, inside string, ok bool) {
 
 // gitRepo runs git in one folder.
 type gitRepo struct {
-	dir string
+	dir   string
+	env   []string      // set for git, besides the environment
+	limit time.Duration // stops a git that runs longer; 0 is no limit
 }
 
 // localBranch is a local branch as for-each-ref lists it.
@@ -263,16 +266,29 @@ var repoEnv = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GI
 // run runs git with args in g's folder and returns what it prints on stdout. A failure is an error that holds git's
 // stderr on one line, and unwraps to the *exec.ExitError when git ran.
 func (g gitRepo) run(args ...string) ([]byte, error) {
-	cmd := exec.Command(gitCommand, args...)
+	ctx := context.Background()
+	if g.limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, g.limit)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, gitCommand, args...)
 	cmd.Dir = g.dir
 	cmd.Args = slices.Insert(cmd.Args, 1, foreground...)
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(pathspecEnv, k) || slices.Contains(repoEnv, k)
 	})
+	cmd.Env = append(cmd.Env, g.env...)
+	if g.limit > 0 {
+		cmd.WaitDelay = time.Second // a helper that git leaves behind can still hold the output open
+	}
 	out, err := cmd.Output()
 	if err == nil {
 		return out, nil
+	}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("git %s: no answer in %s", args[0], g.limit)
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if msg := oneLine(exit.Stderr); msg != "" {

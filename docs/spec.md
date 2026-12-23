@@ -334,6 +334,17 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   `git clone --single-branch --branch cairn`. Otherwise it makes one, with commit on write on, the code's `origin` as
   its remote, and one commit of its files. It never pushes: `git -C .cairn push` shares the writes, and
   `git -C .cairn pull` brings in other people's.
+- A clone that follows one branch has no `origin/cairn` even when the remote has it, so before it makes a tracker it
+  asks the remote. When the branch is there, it stops and names the command that fetches it. It never asks for a
+  password and gives up after about 10 seconds; when it gets no answer, it warns and goes on, so a second tracker is
+  still possible then. A `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`, `GIT_ASKPASS` or `core.askPass` that you have
+  set is used as it is.
+- The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, in its
+  file or in one it includes, so its commits have the same author. Settings of one worktree are not read.
+- Both forms of `init` make the tracker in a folder beside it, `.cairn-tmp-init-…`, and move it to `.cairn` when it is
+  whole, so nobody writes to one whose setup then fails, and of two that run at once in one folder one wins. A
+  `.gitignore` in that folder hides it from the code repository. An `init` that is killed can leave the folder behind,
+  and with `--own-branch` the `/.cairn` line too; delete both.
 - `cairn init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn`
   holds one (it names the command that attaches it), and not where a tracker on its own branch already serves the
   folder.

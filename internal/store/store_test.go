@@ -79,6 +79,65 @@ func TestInit(t *testing.T) {
 	}
 }
 
+// Another process sees no tracker or a whole one, so nothing it writes can stop Init halfway.
+func TestInitAppearsWhole(t *testing.T) {
+	for range 20 {
+		dir := t.TempDir()
+		done := make(chan error, 1) // holds the result when nobody reads it
+		go func() {
+			_, err := Init(dir)
+			done <- err
+		}()
+		var err error
+		for waiting := true; waiting; {
+			select {
+			case err = <-done:
+				waiting = false
+			default:
+				_, missing := os.Lstat(filepath.Join(dir, DirName))
+				waiting = missing != nil
+			}
+		}
+		for _, name := range []string{ConfigFile, ignoreFile, IssuesDir, milestonesDir} {
+			if _, err := os.Lstat(filepath.Join(dir, DirName, name)); err != nil {
+				t.Error(err)
+			}
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+// Of two that make a tracker at once, one wins and keeps its files, and the other leaves nothing behind.
+func TestPlaceLosesToAnother(t *testing.T) {
+	dir := t.TempDir()
+	config := []byte("---\ncommit: true\n---\n")
+	err := Place(dir, func(temp string) error {
+		other, err := Init(dir)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(other.Dir, ConfigFile), config, 0o644); err != nil {
+			return err
+		}
+		_, err = Init(temp)
+		return err
+	})
+	if !errors.Is(err, ErrExists) {
+		t.Errorf("%v, want ErrExists", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, DirName, ConfigFile)); err != nil || string(got) != string(config) {
+		t.Errorf("the other's config.yml is now %q, %v", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left behind: %v", entries)
+	}
+}
+
 func TestFind(t *testing.T) {
 	s := newStore(t)
 	deep := filepath.Join(filepath.Dir(s.Dir), "a", "b")

@@ -126,7 +126,8 @@ Release step:
 - CI runs `scripts/check.sh` on every pull request (the `test` job). This part landed before step 4, so every later pull request is checked.
 - `cairn version` reports the tag. It prints the main module's version as Go records it in the binary
   (`runtime/debug.ReadBuildInfo`), which is the tag for `go install …@v0.1.0`; `-ldflags` never run under `go install`.
-- `go install github.com/splitleafhq/cairn/cmd/cairn@v0.1.0` works, and the README says how to install and start.
+- `go install …/cmd/cairn@v0.1.0` works (under the module's old path, `github.com/seriouslysean/cairn`, which v0.1.0 to
+  v0.4.0 carry; `github.com/splitleafhq/cairn` starts at v0.5.0), and the README says how to install and start.
 - Tag `v0.1.0` on main, with a GitHub release whose notes list what works and what is not in it yet.
 
 ## Step 7: --branches
@@ -240,6 +241,8 @@ one with commit on write on. It never pushes.
 - `init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn` holds
   one, and not where a tracker on its own branch already serves the folder.
 - `--branches` adds nothing on such a tracker.
+- A clone of one branch has no `origin/cairn`, so `init --own-branch` asks the remote before it makes a tracker, and
+  never starts a second one unannounced.
 
 The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Find`. It was built before
 step 10: worktrees outside the repository, which several agent tools make, found no tracker at all.

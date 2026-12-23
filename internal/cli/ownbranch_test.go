@@ -4,11 +4,18 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/splitleafhq/cairn/internal/store"
 )
 
 // codeClone is a clone, code, of a bare repository, origin.git, with one commit on main pushed, both in one temp
@@ -137,6 +144,222 @@ func TestInitOwnBranchAttach(t *testing.T) {
 	}
 }
 
+// A clone of one branch has no origin/cairn, so init --own-branch asks the remote. When the remote has the branch, init
+// refuses to start a second tracker and names the fetch that brings the first; after that fetch it attaches it. When
+// the remote does not answer, init says so and goes on.
+func TestInitOwnBranchUnfetched(t *testing.T) {
+	a := codeClone(t)
+	a.write("init", "--own-branch")
+	issueID := a.write("new", "from a")
+	a.git("-C", ".cairn", "push", "-q")
+	origin := filepath.Join(filepath.Dir(a.dir), "origin.git")
+	b := a.at(filepath.Join(filepath.Dir(a.dir), "b"))
+	a.git("clone", "-q", "--single-branch", origin, b.dir)
+
+	const fetch = "git fetch origin cairn:refs/remotes/origin/cairn"
+	b.wantError(1, "exists", "init", "--own-branch")
+	if _, _, errOut := b.run("init", "--own-branch"); !strings.Contains(errOut, fetch) {
+		t.Errorf("stderr %q does not name %q", errOut, fetch)
+	}
+	noCairn(t, b.dir)
+	if b.excludes("/.cairn") {
+		t.Error("a refused init wrote an exclude line")
+	}
+
+	b.git(strings.Fields(fetch)[1:]...)
+	b.write("init", "--own-branch")
+	if got := b.write("ls"); !strings.HasPrefix(got, issueID+"\t") {
+		t.Errorf("ls after the fetch %q, want %s first", got, issueID)
+	}
+
+	c := a.at(filepath.Join(filepath.Dir(a.dir), "c"))
+	a.git("clone", "-q", "--single-branch", origin, c.dir)
+	if err := os.Rename(origin, origin+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := c.run("init", "--own-branch")
+	if code != 0 || !strings.HasPrefix(out, "initialized ") || !strings.HasPrefix(errOut, "cairn: warning: ") {
+		t.Errorf("no answer from the remote: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// Only the remote's branch cairn counts, not one whose name ends the same way.
+func TestInitOwnBranchOtherBranch(t *testing.T) {
+	tr := codeClone(t)
+	tr.git("push", "-q", "origin", "main:refs/heads/feature/refs/heads/cairn")
+	if code, out, errOut := tr.run("init", "--own-branch"); code != 0 || errOut != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// Asking the remote never prompts and never hangs: init warns and goes on. git asks for a password through
+// SSH_ASKPASS, and runs ssh from the PATH, so scripts in their places write down how they were called. A
+// GIT_SSH_COMMAND that the user has set is run as it is.
+func TestInitOwnBranchAsksQuietly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-ins are shell scripts")
+	}
+	old := originWait
+	t.Cleanup(func() { originWait = old })
+	var waited atomic.Bool
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/locked") {
+			w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+			waited.Store(true)
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	for _, c := range []struct {
+		name, url, sshCommand string
+		wait                  time.Duration
+		called, notCalled     string // what the stand-ins' log holds, and what it does not
+	}{
+		{"password", srv.URL + "/locked.git", "", old, "", "askpass"},
+		{"ssh", "ssh://test.invalid/x.git", "", old, "ssh -o BatchMode=yes", "askpass"},
+		{"own ssh command", "ssh://test.invalid/x.git", "own-ssh -v", old, "own-ssh -v", "BatchMode"},
+		{"no answer", srv.URL + "/silent.git", "", 200 * time.Millisecond, "", "askpass"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := codeClone(t)
+			bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+			for _, name := range []string{"ssh", "own-ssh", "askpass"} {
+				script := "#!/bin/sh\necho " + name + " \"$@\" >> '" + log + "'\nexit 1\n"
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("SSH_ASKPASS", filepath.Join(bin, "askpass"))
+			for _, k := range []string{"GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND"} {
+				t.Setenv(k, "")
+				os.Unsetenv(k)
+			}
+			if c.sshCommand != "" {
+				t.Setenv("GIT_SSH_COMMAND", c.sshCommand)
+			}
+			tr.git("remote", "set-url", "origin", c.url)
+			originWait = c.wait
+			code, _, errOut := tr.run("init", "--own-branch")
+			if code != 0 || !strings.HasPrefix(errOut, "cairn: warning: not checked whether origin has a branch cairn: ") {
+				t.Errorf("exit %d, stderr %q", code, errOut)
+			}
+			calls, _ := os.ReadFile(log)
+			if !strings.Contains(string(calls), c.called) || strings.Contains(string(calls), c.notCalled) {
+				t.Errorf("calls %q, want %q and not %q", calls, c.called, c.notCalled)
+			}
+			if waited.Load() {
+				t.Error("init waited for the remote")
+			}
+		})
+	}
+}
+
+// The tracker is in its place only once it is whole, so no other process writes to one that a failed setup would
+// delete: the first commit's hook finds no .cairn yet. The code repository doesn't see the folder it is made in, and
+// nothing else stays behind.
+func TestInitOwnBranchAppearsWhole(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	tr := codeClone(t)
+	seen := filepath.Join(t.TempDir(), "seen")
+	tr.duringSetup("{ ls -d .cairn; git status --porcelain --untracked-files=all; } > '" + seen + "' 2>/dev/null")
+	tr.write("init", "--own-branch")
+	if got, err := os.ReadFile(seen); err != nil || len(got) > 0 {
+		t.Errorf("during the setup: %q, %v; want no .cairn and nothing for git to add", got, err)
+	}
+	if rest, _ := filepath.Glob(filepath.Join(tr.dir, ".cairn-*")); rest != nil {
+		t.Errorf("left behind: %q", rest)
+	}
+}
+
+// The code repository doesn't see the folder that plain init makes its tracker in either.
+func TestInitHidesItsFolder(t *testing.T) {
+	tr := codeClone(t)
+	err := store.Place(tr.dir, func(temp string) error {
+		_, err := store.Init(temp)
+		if st := tr.git("status", "--porcelain", "--untracked-files=all"); st != "" {
+			t.Errorf("during the setup the code repository's git sees %q", st)
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// When plain init makes a tracker during the setup, that one stays as it is, and the code repository doesn't ignore it.
+func TestInitOwnBranchLosesToPlainInit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	tr := codeClone(t)
+	tr.duringSetup("mkdir .cairn && echo plain > .cairn/config.yml")
+	tr.wantError(1, "exists", "init", "--own-branch")
+	if got, err := os.ReadFile(filepath.Join(tr.dir, ".cairn", "config.yml")); err != nil || string(got) != "plain\n" {
+		t.Errorf("the plain tracker's config.yml is now %q, %v", got, err)
+	}
+	if st := tr.git("status", "--porcelain", "--untracked-files=all"); st != "?? .cairn/config.yml\n" {
+		t.Errorf("code repository status %q, want the plain tracker's file", st)
+	}
+}
+
+// duringSetup has init --own-branch run script in the code repository, from the hook of the tracker's first commit.
+func (tr *tracker) duringSetup(script string) {
+	tr.t.Helper()
+	template := tr.t.TempDir()
+	if err := os.Mkdir(filepath.Join(template, "hooks"), 0o755); err != nil {
+		tr.t.Fatal(err)
+	}
+	hook := "#!/bin/sh\nunset $(git rev-parse --local-env-vars)\ncd '" + tr.dir + "'\n" + script + "\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(template, "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
+		tr.t.Fatal(err)
+	}
+	tr.t.Setenv("GIT_TEMPLATE_DIR", template)
+}
+
+// Commits in the tracker carry the identity that the code repository's own config sets, not the global one, in a new
+// tracker and in an attached one, also when that config includes it from another file.
+func TestInitOwnBranchKeepsTheIdentity(t *testing.T) {
+	a := codeClone(t)
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		os.Unsetenv(k) // isolateGit restores them
+	}
+	global := filepath.Join(filepath.Dir(a.dir), "global")
+	if err := os.WriteFile(global, []byte("[user]\n\tname = test-global\n\temail = global@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	b := a.at(filepath.Join(filepath.Dir(a.dir), "b"))
+	for _, tr := range []*tracker{a, b} {
+		if tr == b {
+			a.git("-C", ".cairn", "push", "-q")
+			a.git("clone", "-q", filepath.Join(filepath.Dir(a.dir), "origin.git"), b.dir)
+		}
+		tr.git("config", "user.name", "test-persona")
+		if tr == b {
+			tr.git("config", "--file", "../included", "user.email", "persona@example.com")
+			tr.git("config", "include.path", "../../included")
+		} else {
+			tr.git("config", "user.email", "persona@example.com")
+		}
+		tr.write("init", "--own-branch")
+		tr.write("new", "issue"+filepath.Base(tr.dir))
+		const want = "test-persona <persona@example.com>\n"
+		if got := tr.git("-C", ".cairn", "log", "-1", "--format=%an <%ae>"); got != want {
+			t.Errorf("%s: the write's author %q, want %q", filepath.Base(tr.dir), got, want)
+		}
+	}
+}
+
 // A worktree outside the main checkout uses the main checkout's tracker, and init there, with or without
 // --own-branch, refuses to start another one and names the tracker that serves it.
 func TestOwnBranchWorktree(t *testing.T) {
@@ -254,6 +477,9 @@ func TestInitOwnBranchSetupFails(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	tr.wantError(1, "error", "init", "--own-branch")
 	noCairn(t, tr.dir)
+	if tr.excludes("/.cairn") {
+		t.Error("a failed init left /.cairn ignored")
+	}
 
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	if code, out, errOut := tr.run("init", "--own-branch"); code != 0 || errOut != "" {

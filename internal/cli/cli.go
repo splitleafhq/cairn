@@ -97,17 +97,25 @@
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
-//     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and an
-//     origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. Then it
-//     adds the line "/.cairn" to the repository's info/exclude, unless a line already says it. When origin/cairn holds
-//     a tracker, it attaches it, git clone --single-branch --branch cairn <origin's URL> .cairn, and its text is
-//     "attached <the .cairn path> to origin/cairn\n". Otherwise it makes it: init's files with commit: true in
-//     config.yml, git init on the branch cairn, with origin's URL as the remote origin and origin/cairn as the
-//     branch's upstream when the code repository has an origin, and one commit of every file, "chore(cairn): init".
-//     When a step before that commit fails, it removes .cairn and is an "error", so init can run again; the exclude
-//     line stays. When that commit fails, the tracker stands, uncommitted, with the warning "not committed: <the error>". Its
-//     text is then "initialized <the .cairn path> on branch cairn\n". Data either way: {"dir": the .cairn path,
-//     "branch": "cairn"}. It never pushes.
+//     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and
+//     an origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. When
+//     there is an origin but no origin/cairn, as in a clone of one branch, it asks origin (git ls-remote), with no
+//     prompt and for about 10 seconds: when origin has a branch cairn, it is "exists", changes nothing, and its
+//     message names the git fetch that brings the branch; when origin does not answer, it warns "not checked whether
+//     origin has a branch cairn: <the error>" and goes on. When origin/cairn holds a tracker, it attaches it, git clone
+//     --single-branch --branch cairn <origin's URL> .cairn, and its text is "attached <the .cairn path> to
+//     origin/cairn\n". Otherwise it makes it: init's files with commit: true in config.yml, git init on the branch
+//     cairn, with origin's URL as the remote origin and origin/cairn as the branch's upstream when the code repository
+//     has an origin, and one commit of every file, "chore(cairn): init". Either way the user.name and user.email that
+//     the code repository's own config sets, in its file or in one it includes, are set in the tracker's too, so
+//     commits in both have one author. Before all this it adds the line "/.cairn" to the repository's info/exclude,
+//     unless a line already says it. When a step before git add fails, it leaves no .cairn, takes that line out again
+//     and is an "error", so init can run again. When git add or the commit fails, the tracker stands, uncommitted, with
+//     the warning "not committed: <the error>". Its text is then "initialized <the .cairn path> on branch cairn\n".
+//     Data either way: {"dir": the .cairn path, "branch": "cairn"}. It never pushes.
+//     Both forms of init make the tracker in a folder .cairn-tmp-init-<random> beside .cairn and move it to .cairn when
+//     it is whole; a .gitignore in it hides it from the code repository. When another init was faster, that is
+//     "exists", and the other's tracker stays as it is, ignored only when it is on its own branch.
 //   - new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with the
 //     config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
 //     The title must not be blank. A non-empty body that does not end in "\n" gets one. Repeated tags are kept once.
