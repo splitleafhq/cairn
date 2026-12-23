@@ -82,7 +82,7 @@ func runComment(c *call) (output, error) {
 	if err := s.SaveComment(issueID, cm); err != nil {
 		return output{}, err
 	}
-	c.wroteIssue(s, issueID)
+	c.wroteComment(s, issueID, cm.ID)
 	return output{commentResultJSON{Comment: commentData(cm), RetractedMatches: matches}, cm.ID + "\n"}, nil
 }
 
@@ -126,7 +126,7 @@ func runRetract(c *call) (output, error) {
 	if err := s.SaveComment(issueID, cm); err != nil {
 		return output{}, err
 	}
-	c.wroteIssue(s, issueID)
+	c.wroteComment(s, issueID, commentID)
 	return output{commentData(cm), "retracted " + commentID + "\n"}, nil
 }
 
@@ -145,7 +145,7 @@ func runPurge(c *call) (output, error) {
 		}
 		return output{}, noIssue(err, issueID)
 	}
-	c.wroteIssue(s, issueID)
+	c.wroteComment(s, issueID, commentID)
 	return output{purgeJSON{ID: issueID, Comment: commentID}, "purged " + commentID + "\n"}, nil
 }
 

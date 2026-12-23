@@ -75,3 +75,31 @@ func TestRunPassesItsSurroundings(t *testing.T) {
 		}
 	}
 }
+
+// In a folder reached through a link, the walk up goes through the folder's real parents, as it does with -C.
+func TestStartsInTheRealFolder(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "code", "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "code", "pkg"), filepath.Join(root, "link")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", root) // no global tracker
+	t.Setenv("CAIRN_ACTOR", "test-agent")
+	cairn := func(args ...string) string {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb); code != 0 {
+			t.Fatalf("%q: exit %d: %s", args, code, errb.String())
+		}
+		return out.String()
+	}
+	t.Chdir(filepath.Join(root, "code"))
+	cairn("init")
+	id := strings.TrimSpace(cairn("new", "Export the last row"))
+	t.Chdir(filepath.Join(root, "link"))
+	if got := cairn("ls"); !strings.HasPrefix(got, id+"\t") {
+		t.Errorf("ls through the link: %q, want issue %s", got, id)
+	}
+}

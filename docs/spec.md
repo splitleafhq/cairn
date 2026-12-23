@@ -60,8 +60,12 @@ no editor, JSON on request.
    `-C` is read only before the command; anywhere after it, a flag's value included, it is a usage error. `--help`
    and `-h` still win.
 2. Otherwise, the first `.cairn` found walking up from the current folder, as "A branch of its own" says for linked
-   worktrees: a repository's own tracker always wins. A `.cairn` that cannot be checked, as when it is a link into a
-   folder that cannot be read, is an error, never a reason to go on to the global tracker.
+   worktrees: a repository's own tracker always wins. The walk starts in the folder's real path, with links resolved.
+   A `.cairn` or a linked worktree's main checkout that cannot be checked, as when it is a link to nothing or in a
+   folder that cannot be read, is an error, never a reason to go on to the global tracker. A `.cairn` folder with no
+   `config.yml`, no `.git` and no file under `issues/` and `milestones/` (names that start with `.` don't count) is no
+   tracker, and the walk goes on: git leaves one behind when it takes a tracker away with its branch. `init` says it is
+   in the way.
 3. Otherwise, the global tracker: the `.cairn` in the folder that the user config file names with its `tracker` key.
 4. Otherwise, the `no_tracker` error.
 
@@ -339,7 +343,8 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
   Git works on the repository of the folder Cairn runs it in, whatever `GIT_DIR` and the like say, so a write from a
   hook or an alias of the code repository still commits where the tracker is.
 - `ls --branches` and `show --branches` add what active branches committed. The default branch is the one
-  `origin/HEAD` names, else `main`, else `master`. An active branch is a local branch, in any worktree, that:
+  `origin/HEAD` names, whether or not there is a local branch of that name, else `main`, else `master`. An active
+  branch is a local branch, in any worktree, that:
   - is not the default branch or the branch checked out here;
   - shares history with the default branch, and is not yet merged into it;
   - has a last commit less than 14 days old;
@@ -382,6 +387,10 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
   - an agent that can push only its own branch cannot push `cairn`;
   - `git clean -ffdx` in the code repository deletes `.cairn/`, with any commits not yet pushed;
   - a change to `config.yml` is committed by hand;
+  - checking out a code branch that holds a `.cairn/` of its own, such as one from before the move, writes that branch's
+    files over the tracker's. While it is checked out its `config.yml` counts, which can turn commit on write off. Going
+    back takes `config.yml` away, and then every command that needs it stops and names the `git checkout` that brings
+    it back. Commit the issues written in between by hand;
   - on a public repository, the `cairn` branch is public too.
 
 ## Commit on write (optional)

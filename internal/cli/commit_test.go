@@ -345,6 +345,87 @@ func TestCommitIgnoredByTheRepository(t *testing.T) {
 	}
 }
 
+// A repository that ignores Cairn's files, but not their folder, stages nothing and says nothing.
+func TestCommitIgnoredFiles(t *testing.T) {
+	tr := commitTracker(t, "")
+	id := tr.write("new", "Committed before the line")
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "*.md\n")
+	before := tr.headCommit()
+	for _, args := range [][]string{{"new", "Second"}, {"comment", id, "--kind", "result", "done"}} {
+		code, _, errOut := tr.run(args...)
+		if code != 0 || strings.Count(errOut, "cairn: warning: not committed: ") != 1 {
+			t.Errorf("%q: exit %d, stderr %q, want one warning that it is not committed", args, code, errOut)
+		}
+	}
+	if tr.headCommit() != before {
+		t.Error("committed an ignored file")
+	}
+	// Another change in the folder that git does take is no reason to be silent about the comment that it skips.
+	appendTo(t, filepath.Join(tr.dir, ".cairn", "issues", id, "issue.md"), "By hand.\n")
+	if _, _, errOut := tr.run("comment", id, "--kind", "result", "again"); !strings.Contains(errOut, "not committed: ") {
+		t.Errorf("with another change in the folder: stderr %q, want a warning that it is not committed", errOut)
+	}
+
+	// Someone's own ignored file and folder beside a change that another writer has committed are no reason to warn.
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "!.cairn/**/*.md\nnotes.md\nscratch/\n")
+	folder := filepath.Join(tr.dir, ".cairn", "issues", id)
+	if err := os.Mkdir(filepath.Join(folder, "scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"notes.md", "scratch/a"} {
+		if err := os.WriteFile(filepath.Join(folder, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.git("add", "-A", ".cairn")
+	tr.git("commit", "-q", "-m", "all")
+	s, err := store.Find(tr.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &call{env: Env{Dir: tr.dir, Getenv: func(k string) string { return tr.env[k] }}}
+	c.wroteIssue(s, id)
+	c.commit("edit")
+	if c.warnings != nil {
+		t.Errorf("warnings %q, want none", c.warnings)
+	}
+
+	// Nor is an issue that another writer has removed and committed, in a folder that is ignored by then.
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "issues/\n")
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	tr.git("commit", "-q", "-a", "-m", "removed")
+	c.commit("rm")
+	if c.warnings != nil {
+		t.Errorf("after a removal: warnings %q, want none", c.warnings)
+	}
+
+	if runtime.GOOS == "windows" {
+		return // a file name can't have a "*" there
+	}
+	// The name of an ignored milestone is taken as it is, and does not match another file that git has.
+	tr.write("milestone", "new", "v1", "One")
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "v*.md\n")
+	if _, _, errOut := tr.run("milestone", "new", "v*", "Any"); !strings.Contains(errOut, "not committed: ") {
+		t.Errorf("an ignored milestone: stderr %q, want a warning that it is not committed", errOut)
+	}
+}
+
+// A config that hides untracked files from git status does not hide a new comment that was not committed.
+func TestCommitFailureWithUntrackedFilesHidden(t *testing.T) {
+	tr := commitTracker(t, "")
+	id := tr.write("new", "a")
+	tr.git("config", "status.showUntrackedFiles", "no")
+	if err := os.WriteFile(filepath.Join(tr.dir, ".git", "index.lock"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := tr.run("comment", id, "--kind", "result", "done")
+	if code != 0 || !strings.Contains(errOut, "not committed: ") {
+		t.Errorf("exit %d, stderr %q, want a warning that it is not committed", code, errOut)
+	}
+}
+
 // Without a repository, and without git at all, a write still succeeds, with the warning.
 func TestCommitWithoutARepository(t *testing.T) {
 	tr := newTracker(t)
