@@ -49,22 +49,29 @@ const checkoutGit = ".git"
 // refuseSecondTracker is "exists" when dir already has a .cairn, or when store.Find from dir reaches a tracker on
 // its own branch, so that init never starts a tracker that would hide one already serving dir.
 func refuseSecondTracker(dir string) error {
-	if _, err := os.Lstat(filepath.Join(dir, store.DirName)); err == nil {
+	s, err := store.Find(dir)
+	if own := filepath.Join(dir, store.DirName); exists(own) {
+		if errors.Is(err, store.ErrNoTracker) || err == nil && s.Dir != own {
+			return existsError(own + " is in the way and holds no tracker: delete it, then run init again")
+		}
 		return store.ErrExists
 	}
-	if s, err := store.Find(dir); err == nil && s.OwnBranch() {
+	if err == nil && s.OwnBranch() {
 		return existsError("a tracker on its own branch already serves this folder: " + s.Dir)
 	}
 	return nil
 }
 
+// exists reports whether there is anything at p, a link to nothing included.
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
 // originHasTracker reports whether dir is a checkout's top folder whose origin/cairn holds a tracker: a config.yml at
 // its top. It runs git only when dir has a .git, and a git failure counts as no.
 func originHasTracker(dir string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, checkoutGit)); err != nil {
-		return false
-	}
-	return gitRepo{dir: dir}.holdsTracker()
+	return exists(filepath.Join(dir, checkoutGit)) && gitRepo{dir: dir}.holdsTracker()
 }
 
 // holdsTracker reports whether origin/cairn has a config.yml at its top.

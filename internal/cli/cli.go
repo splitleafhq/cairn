@@ -103,9 +103,9 @@
 //
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
-//     nothing, when Env.Dir already has a .cairn, or when store.Find from Env.Dir reaches a tracker on its own branch,
-//     as a linked worktree reaches its main checkout's, with a message that names that tracker's folder; with or
-//     without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
+//     nothing, when Env.Dir already has a .cairn, with a message that says so when it holds no tracker, or when
+//     store.Find from Env.Dir reaches a tracker on its own branch, as a linked worktree reaches its main checkout's,
+//     with a message that names that tracker's folder; with or without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
