@@ -274,44 +274,43 @@ func (s *Store) LoadComments(issueID string) ([]model.Comment, error) {
 	return readComments(f)
 }
 
-// LoadAllComments is LoadComments for each of issueIDs, by issue id, reading several at once. An issue that is
+// EachComments calls do with the comments of each of issueIDs, as LoadComments reads them, and n, the issue's place in
+// issueIDs. It reads several issues at once, so do runs for several at once too, in no order. An issue that is
 // ErrNotFound, as when another process removed it since it was listed, is left out.
-func (s *Store) LoadAllComments(issueIDs []string) (map[string][]model.Comment, error) {
-	read := make([][]model.Comment, len(issueIDs))
-	gone := make([]bool, len(issueIDs))
-	err := atOnce(len(issueIDs), func(n int) (err error) {
-		read[n], err = s.LoadComments(issueIDs[n])
+func (s *Store) EachComments(issueIDs []string, do func(n int, comments []model.Comment)) error {
+	return atOnce(len(issueIDs), func(n int) error {
+		comments, err := s.LoadComments(issueIDs[n])
 		if errors.Is(err, ErrNotFound) {
-			gone[n], err = true, nil
+			return nil
+		}
+		if err == nil {
+			do(n, comments)
 		}
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	comments := make(map[string][]model.Comment, len(issueIDs))
-	for n, issueID := range issueIDs {
-		if !gone[n] {
-			comments[issueID] = read[n]
-		}
-	}
-	return comments, nil
 }
 
-// MaxReaders is how many files a list command reads at once. Nearly all of its time is the system opening small files,
+// MaxReaders is how many issues a list command reads at once. Nearly all of its time is the system opening small files,
 // and past 8 at once that gets little faster.
 const MaxReaders = 8
 
-// atOnce calls do for each n from 0 to count-1, at most MaxReaders at a time, and returns the error of the lowest n that
-// failed, so the same error comes back whatever order they ran in.
+// atOnce calls do for each n from 0 to count-1, in order and at most MaxReaders at a time. After an error it starts no
+// more, and it returns the error of the lowest n that failed: every lower one had started, so that is always the same.
 func atOnce(count int, do func(n int) error) error {
 	errs := make([]error, count)
 	var next atomic.Int64
+	var failed atomic.Bool
 	var wg sync.WaitGroup
 	for range min(MaxReaders, count) {
 		wg.Go(func() {
-			for n := int(next.Add(1)) - 1; n < count; n = int(next.Add(1)) - 1 {
-				errs[n] = do(n)
+			for !failed.Load() {
+				n := int(next.Add(1)) - 1
+				if n >= count {
+					return
+				}
+				if errs[n] = do(n); errs[n] != nil {
+					failed.Store(true)
+				}
 			}
 		})
 	}

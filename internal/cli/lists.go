@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/splitleafhq/cairn/internal/model"
@@ -104,22 +105,24 @@ func runLs(c *call) (output, error) {
 	})
 	if c.switches[flagOwed] {
 		// A branch version carries its comments; the checkout's are read only for the rows the other filters kept.
+		// The checkout's rows come first.
 		var issueIDs []string
 		for _, v := range rows {
 			if v.branch == "" {
 				issueIDs = append(issueIDs, v.issue.ID)
 			}
 		}
-		onDisk, err := s.LoadAllComments(issueIDs)
-		if err != nil {
+		isOwed := make([]bool, len(rows))
+		if err := s.EachComments(issueIDs, func(n int, comments []model.Comment) { isOwed[n] = owed(comments) }); err != nil {
 			return output{}, err
 		}
-		rows = slices.DeleteFunc(rows, func(v branchVersion) bool {
-			if v.branch == "" {
-				return !owed(onDisk[v.issue.ID]) // an issue that another process has removed since has none
+		kept := rows[:0]
+		for n, v := range rows {
+			if isOwed[n] || v.branch != "" && owed(v.comments) {
+				kept = append(kept, v)
 			}
-			return !owed(v.comments)
-		})
+		}
+		rows = kept
 	}
 	rows = keep(c, rows, limit, true)
 	data := make([]lsJSON, len(rows))
@@ -189,21 +192,22 @@ func runSearch(c *call) (output, error) {
 	for n, i := range issues {
 		issueIDs[n] = i.ID
 	}
-	comments, err := s.LoadAllComments(issueIDs)
+	var searched atomic.Int64
+	found := make([][]string, len(issues)) // the query's words found in each issue
+	err = s.EachComments(issueIDs, func(n int, comments []model.Comment) {
+		searched.Add(1)
+		found[n] = words.Common(query, searchText(issues[n], comments))
+	})
 	if err != nil {
 		return output{}, err
 	}
 	var hits []searchHit
-	for _, i := range issues {
-		of, ok := comments[i.ID]
-		if !ok {
-			continue // another process removed the issue since it was listed
-		}
-		if found := words.Common(query, searchText(i, of)); len(found) > 0 {
-			hits = append(hits, searchHit{issue: i, words: found})
+	for n, i := range issues {
+		if len(found[n]) > 0 {
+			hits = append(hits, searchHit{issue: i, words: found[n]})
 		}
 	}
-	rankHits(hits, len(comments))
+	rankHits(hits, int(searched.Load()))
 	hits = keep(c, hits, limit, false)
 	data := make([]searchJSON, len(hits))
 	var text strings.Builder
