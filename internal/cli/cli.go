@@ -8,8 +8,8 @@
 // any arguments, and "--help" or "-h" anywhere before "--" (even as a flag's value, and after any command), run help.
 // "--version" means version. search --meaning, which a later step builds, is a usage error until then. So are
 // --retracted anywhere but show, --branches anywhere but ls and show, --own-branch anywhere but init, --closed
-// and --owed anywhere but ls, --archived, --limit and --all anywhere but ls and search, and --html, which takes a
-// value, anywhere but board.
+// and --owed anywhere but ls, --archived and --all anywhere but ls and search, --limit anywhere but those and show, and
+// --html, which takes a value, anywhere but board.
 //
 // Tracker: "-C <dir>" as the first two arguments runs the command as if Env.Dir were dir, after Env.Dir when it is
 // relative, with its links resolved before any ".." in it; a dir that is missing or not a folder is an "error", and a
@@ -55,17 +55,17 @@
 //
 // Commit on write: when the config's commit is true, a write that succeeds commits what it changed, as it is on disk:
 // its issue's folder, issues/<id>, or for milestone new and milestone edit the milestone's file, milestones/<id>.md.
-// git runs in the tracker's folder, first "git add -A -- <path>", then "git commit -m <message> -- <path>", so nothing
-// else is staged or committed, and an earlier change to the same issue that was never committed goes in too. The
-// message is "chore(cairn): <command> <id> (by <actor>)", where command is new, edit, rm, comment, retract, purge,
-// milestone new or milestone edit, and id is the issue's or the milestone's. git's own config names the author, and the
-// repository's hooks run. Each git step runs once, and git's automatic clean-up runs before the commit returns, never
-// in the background. When git fails (no git, no repository, git's own lock, a hook), or config.yml cannot be read after
-// a write that did not need it, the write stands and the command still succeeds, with the warning "not committed: <the
-// error>". But when git status then shows nothing left to commit at the path, another writer committed the change
-// first, and there is no warning, unless git ignores the path itself: git status shows nothing there and git add
-// refuses it, so it still warns. Ignored files inside the path do not count. A write that fails commits nothing, and
-// init commits only as init --own-branch describes.
+// git runs in the tracker's folder, first "git add -A -- <path> <the file written, when it is there>", then "git commit
+// -m <message> -- <path>", so nothing else is staged or committed, and an earlier change to the same issue that was
+// never committed goes in too. The message is "chore(cairn): <command> <id> (by <actor>)", where command is new, edit,
+// rm, comment, retract, purge, milestone new or milestone edit, and id is the issue's or the milestone's. git's own
+// config names the author, and the repository's hooks run. Each git step runs once, and git's automatic clean-up runs
+// before the commit returns, never in the background. When git fails (no git, no repository, git's own lock, a hook),
+// or config.yml cannot be read after a write that did not need it, the write stands and the command still succeeds,
+// with the warning "not committed: <the error>". But when git status then shows nothing left to commit at the path,
+// another writer committed the change first, and there is no warning, unless git ignores the file the write wrote: git
+// add refuses it and git status shows nothing there, so it still warns. Other ignored files inside the path do not
+// count. A write that fails commits nothing, and init commits only as init --own-branch describes.
 //
 // Similar issues: after new has filed its issue, it compares the new title with the title of every other issue in the
 // tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest score first,
@@ -103,11 +103,19 @@
 // and no other first word does. A question word may start a research item. There is no --force. The style warning of
 // new comes before the similar-issue warnings.
 //
+// Writing rules: three config keys, each off when absent, ask for more of a new issue's body and of a comment. With
+// issue_format "story", a body starts with a paragraph "As …, I want …, so that …", has a list with an item under "Done
+// when", and after that a "Source" with some text; the two may be written "Source:", as a Markdown heading or in bold,
+// whatever the case. issue_max_words is the most words a body may have, and comment_max_words the most a comment
+// should, counting what is between white space. A body that breaks the first two is a usage error of new, and of edit
+// unless the body it replaces breaks them too: "issue body: <what to do>; <what to do>…". A longer comment is added,
+// with the warning "comment has <n> words (limit <N>): keep the next one shorter".
+//
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
-//     nothing, when Env.Dir already has a .cairn, or when store.Find from Env.Dir reaches a tracker on its own branch,
-//     as a linked worktree reaches its main checkout's, with a message that names that tracker's folder; with or
-//     without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
+//     nothing, when Env.Dir already has a .cairn, with a message that says so when it holds no tracker, or when
+//     store.Find from Env.Dir reaches a tracker on its own branch, as a linked worktree reaches its main checkout's,
+//     with a message that names that tracker's folder; with or without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
@@ -130,24 +138,30 @@
 //     Both forms of init make the tracker in a folder .cairn-tmp-init-<random> beside .cairn and move it to .cairn when
 //     it is whole; a .gitignore in it hides it from the code repository. When another init was faster, that is
 //     "exists", and the other's tracker stays as it is, ignored only when it is on its own branch.
-//   - new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with the
-//     config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
+//   - new "title" [--body text | --body-file <file>] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with
+//     the config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
 //     The title must not be blank, and the title rule applies, as "Title rule" above says. A non-empty body that
-//     does not end in "\n" gets one. Repeated tags are kept once.
+//     does not end in "\n" gets one. --body-file gives the body as the file holds it, after Env.Dir when the file is
+//     relative; "-" is Env.Stdin. It is read before the write lock is taken. A file that can't be read is an "error",
+//     and --body with --body-file is a usage error. Repeated tags are kept once.
 //     A config with no statuses is an "error". Then it warns of the nearest existing issues, as "Similar issues"
 //     above says. Text: the id and "\n". Data: the issue.
-//   - edit <id> [--title t] [--body text] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]: changes
-//     only what is given, and at least one change is required. A --title that changes the issue's title is checked
-//     by the title rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag
-//     (no duplicates), "-t" removes
-//     it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An empty
-//     --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
+//   - edit <id> [--title t] [--body text | --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m]
+//     [--due d]: changes only what is given, and at least one change is required. --body-file is as in new, and the
+//     body is checked by the writing rules above. A --title that changes the issue's title is checked by the title
+//     rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag (no duplicates),
+//     "-t" removes it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An
+//     empty --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
 //   - rm <id>: deletes the issue folder, comments included. Text: "removed <id>\n". Data: {"id": id}.
-//   - show <id> [--retracted]: reads any issue, closed and archived ones included. Text: the issue for a person to
-//     read, with its by, persona and model when set, then its active comments in order, each with its id, kind, by,
-//     persona and model when set, at, source when set, and body. --retracted adds the retracted comments in their
-//     places, each marked "retracted" with its retracted_by, retracted_at, reason and disproved_by. Data: the issue
-//     plus "comments", its active comments in order (all of them with --retracted), a list never null.
+//   - show <id> [--retracted] [--limit N]: reads any issue, closed and archived ones included. Text: the issue for a
+//     person to read, with its by, persona and model when set, then its active comments in order, each with its id,
+//     kind, by, persona and model when set, at, source when set, and body. --retracted adds the retracted comments in
+//     their places, each marked "retracted" with its retracted_by, retracted_at, reason and disproved_by. Data: the
+//     issue plus "comments", its active comments in order (all of them with --retracted), a list never null. --limit N,
+//     read as ls reads it, keeps the newest N of those comments; when that leaves some out, the command warns "<shown>
+//     of <all> comments shown; leave out --limit for all".
+//   - show <id> <comment>: one comment, retracted or not. Text: the comment as show <id> prints it. Data: the comment.
+//     Any of show's flags is a usage error with it, and a comment that does not exist is not_found.
 //   - ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD]: lists
 //     issues in store order. Every filter given must match; --due-before keeps issues with a due date before d, and
 //     --owed keeps issues whose latest active decision comment has no active result comment with a later at. Without
@@ -163,13 +177,15 @@
 //   - ls --branches: the checkout's rows, then the branch versions, all through the same filters, with the
 //     checkout's config. Text: a branch version's line is "<id>\t<status>\t<title>\t<branch>\n". Data: every item
 //     also has "branch" ("" for the checkout).
-//   - show <id> --branches: the checkout's version of the issue, then each branch version of it, by branch;
-//     not_found when there is none. It reads only that issue from each branch, so its warnings are about that issue.
-//     --retracted applies to each version. Text: each version as show prints it, a branch version after a line
-//     "=== branch <name> ===", with a blank line before every version but the first. Data: a list of show's data,
-//     each with "branch" ("" for the checkout), a list even when there is one version.
-//   - comment <id> --kind evidence|decision|result [--source s] "text": adds a comment with a new id, by, persona and
-//     model from the actor flags, and at set to Env.Now as in new. The text must not be blank, and gets a trailing
+//   - show <id> --branches: the checkout's version of the issue, then each branch version of it, by branch; not_found
+//     when there is none. It reads only that issue from each branch, so its warnings are about that issue. --retracted
+//     and --limit apply to each version, and a branch's warning starts "branch <name>: ". Text: each version as show
+//     prints it, a branch version after a line "=== branch <name> ===", with a blank line before every version but the
+//     first. Data: a list of show's data, each with "branch" ("" for the checkout), a list even when there is one
+//     version.
+//   - comment <id> --kind evidence|decision|result [--source s] ("text" | --body-file <file>): adds a comment with a new
+//     id, by, persona and model from the actor flags, and at set to Env.Now as in new. The text comes as an argument
+//     or with --body-file, as in new; both or neither is a usage error. It must not be blank, and gets a trailing
 //     "\n" as a body does. evidence needs a --source that is not blank; any other kind, github included, is a usage
 //     error. A comment never changes issue.md. When the text's words.Overlap with a retracted comment on the same
 //     issue reaches the config's retracted_match, the comment is still added, with one warning per such comment in
@@ -233,7 +249,8 @@
 //     there are none.
 //   - version.
 //   - help prints a line that says what --json prints, then commandUsage, one usage line per command, then
-//     agentRules, the rules in docs/spec.md. Data: {"usage": commandUsage, "rules": agentRules}.
+//     agentRules, the rules in docs/spec.md, and those of the writing rules that are on in the tracker the command
+//     would use, if there is one it can read. Data: {"usage": commandUsage, "rules": those rules}.
 //
 // A tag is non-empty with no space, line break, ",", "[" or "]", and no white space at either end. When it has a ":",
 // the part before the first ":" must be one of the config's tag_groups. A milestone, as an id or as what an issue
@@ -272,6 +289,7 @@ import (
 type Env struct {
 	Version  string
 	Dir      string
+	Stdin    io.Reader // what "--body-file -" reads; nil is empty
 	Stdout   io.Writer
 	Stderr   io.Writer
 	Getenv   func(string) string
@@ -283,6 +301,14 @@ type Env struct {
 // defaultLockWait is far longer than a queue of writers takes, and short enough that an agent learns of a stuck one
 // before its own command is stopped.
 const defaultLockWait = 30 * time.Second
+
+// path is p after Env.Dir when it is relative. It is not filepath.Join, which would drop a ".." that follows a link.
+func (e Env) path(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return e.Dir + string(filepath.Separator) + p
+}
 
 // stamp is the time a write records: Env.Now, or time.Now when it is nil, in UTC and truncated to the millisecond.
 func (e Env) stamp() time.Time {
@@ -312,6 +338,7 @@ const (
 	flagModel       = "model"
 	flagTitle       = "title"
 	flagBody        = "body"
+	flagBodyFile    = "body-file"
 	flagStatus      = "status"
 	flagTag         = "tag"
 	flagMilestone   = "milestone"
@@ -333,6 +360,7 @@ const (
 const (
 	flagPrefix = "--"
 	endOfFlags = "--"
+	stdinName  = "-" // as --body-file's file, standard input
 )
 
 // switches are the flags that take no value. Every other flag takes one.
@@ -367,18 +395,18 @@ const (
 var commands = map[string]command{
 	"version": {argsErr: "version takes no arguments", run: runVersion},
 	"init":    {flags: []string{flagOwnBranch}, argsErr: "init takes no arguments", run: runInit},
-	"new": {flags: []string{flagBody, flagTag, flagMilestone, flagDue}, writes: true,
+	"new": {flags: []string{flagBody, flagBodyFile, flagTag, flagMilestone, flagDue}, writes: true,
 		args: 1, argsErr: "new requires exactly one title argument", run: runNew},
-	"edit": {flags: []string{flagTitle, flagBody, flagStatus, flagTag, flagMilestone, flagDue}, writes: true,
+	"edit": {flags: []string{flagTitle, flagBody, flagBodyFile, flagStatus, flagTag, flagMilestone, flagDue}, writes: true,
 		args: 1, argsErr: "edit requires exactly one issue id", run: runEdit},
 	"rm": {writes: true, args: 1, argsErr: "rm requires exactly one issue id", run: runRm},
-	"show": {flags: []string{flagRetracted, flagBranches},
-		args: 1, argsErr: "show requires exactly one issue id", run: runShow},
+	"show": {flags: []string{flagRetracted, flagBranches, flagLimit},
+		args: oneOrMore, argsErr: showArgs, run: runShow},
 	"ls": {flags: []string{flagStatus, flagClosed, flagArchived, flagOwed, flagTag, flagMilestone, flagDueBefore,
 		flagBranches, flagLimit, flagAll},
 		argsErr: "ls takes no positional arguments", run: runLs},
-	"comment": {flags: []string{flagKind, flagSource}, writes: true,
-		args: 2, argsErr: "comment requires exactly one issue id and one text", run: runComment},
+	"comment": {flags: []string{flagKind, flagSource, flagBodyFile}, writes: true,
+		args: oneOrMore, argsErr: commentArgs, run: runComment},
 	"retract": {flags: []string{flagReason, flagDisprovedBy}, writes: true,
 		args: 2, argsErr: "retract requires exactly one issue id and one comment id", run: runRetract},
 	"purge": {writes: true,
@@ -451,11 +479,7 @@ func (c *call) chdir(args []string) ([]string, error) {
 	if len(args) < 2 || strings.HasPrefix(args[1], flagPrefix) {
 		return nil, usageError(dirFlag + " needs a folder")
 	}
-	dir := args[1]
-	if !filepath.IsAbs(dir) {
-		dir = c.env.Dir + string(filepath.Separator) + dir
-	}
-	dir, err := filepath.EvalSymlinks(dir)
+	dir, err := filepath.EvalSymlinks(c.env.path(args[1]))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", dirFlag, err)
 	}
@@ -479,7 +503,7 @@ const (
 )
 
 // openStore opens the tracker a command uses, as findStore finds it, and for a write takes its write lock, which exec
-// releases. A write calls it before it reads anything.
+// releases. A write calls it before it reads anything of the tracker's.
 func (c *call) openStore() (*store.Store, error) {
 	s, err := c.findStore()
 	if err != nil || !c.writes {
@@ -494,10 +518,15 @@ func (c *call) openStore() (*store.Store, error) {
 	return s, err
 }
 
-// findStore is the tracker that store.Find reaches from Env.Dir, else, unless dirFlag was given, the global tracker
+// findStore is the tracker that store.Find reaches from Env.Dir with its links resolved, since the walk up needs the
+// folder's real parents and os.Getwd can name a link's own path, else, unless dirFlag was given, the global tracker
 // that the user config file names (store.Global).
 func (c *call) findStore() (*store.Store, error) {
-	s, err := store.Find(c.env.Dir)
+	dir, err := filepath.EvalSymlinks(c.env.Dir)
+	if err != nil {
+		return nil, err
+	}
+	s, err := store.Find(dir)
 	if !errors.Is(err, store.ErrNoTracker) || c.dirGiven {
 		return s, err
 	}
@@ -541,10 +570,11 @@ func (c *call) dispatch(args []string) (output, error) {
 	if len(args) == 0 {
 		return output{}, usageError("no command given (run `cairn help`)")
 	}
-	if wantsHelp(args) || len(args) > 2 && args[0] == dirFlag && args[2] == helpCommand {
-		return runHelp(c)
-	}
+	help := wantsHelp(args) || len(args) > 2 && args[0] == dirFlag && args[2] == helpCommand
 	args, err := c.chdir(args)
+	if help {
+		return runHelp(c, err)
+	}
 	if err != nil {
 		return output{}, err
 	}

@@ -162,6 +162,71 @@ func TestFindNone(t *testing.T) {
 	}
 }
 
+// A .cairn that git left behind when it took a tracker away with its branch is no tracker, whatever stays in it that git
+// ignores or never knew: the walk goes on up. One that lost its config.yml but holds an issue or a milestone is.
+func TestFindSkipsALeftover(t *testing.T) {
+	above := newStore(t)
+	dir := filepath.Join(filepath.Dir(above.Dir), "code")
+	left := filepath.Join(dir, DirName)
+	write := func(name string) {
+		t.Helper()
+		name = filepath.Join(left, name)
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".cairn-tmp-lock", ".index/titles/x", "issues/.DS_Store", "milestones/.DS_Store",
+		"issues/7f3k/.cairn-tmp-1"} {
+		write(name)
+	}
+	if got, err := Find(dir); err != nil || got.Dir != above.Dir {
+		t.Fatalf("a leftover: got %v, %v; want %s", got, err, above.Dir)
+	}
+	for _, name := range []string{"config.yml", "issues/7f3k/issue.md", "issues/7f3k/c-0001.md", "milestones/v0.4.md"} {
+		write(name)
+		if got, err := Find(dir); err != nil || got.Dir != left {
+			t.Errorf("with %s: got %v, %v; want %s", name, got, err, left)
+		}
+		if err := os.Remove(filepath.Join(left, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(left, "config.yml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Find(dir); err != nil || got.Dir != left {
+		t.Errorf("with a config.yml that is a folder: got %v, %v; want %s, for the error it gives", got, err, left)
+	}
+	if err := os.Remove(filepath.Join(left, "config.yml")); err != nil {
+		t.Fatal(err)
+	}
+	// What a link in it leads to can't always be told, so it counts.
+	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(left, "issues", "89ab")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if got, err := Find(dir); err != nil || got.Dir != left {
+		t.Errorf("with a linked issue folder: got %v, %v; want %s", got, err, left)
+	}
+}
+
+// A .cairn that is a link to nothing, as when its disk is not mounted, is an error and not a missing one.
+func TestFindDeadLink(t *testing.T) {
+	s := newStore(t)
+	dir := filepath.Join(filepath.Dir(s.Dir), "code")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, DirName)); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if got, err := Find(dir); err == nil || errors.Is(err, ErrNoTracker) {
+		t.Fatalf("got %v, %v; want an error that is not ErrNoTracker", got, err)
+	}
+}
+
 func TestConfig(t *testing.T) {
 	s := newStore(t)
 	cfg := filepath.Join(s.Dir, "config.yml")
@@ -718,6 +783,36 @@ func TestFindWorktreeOwnTrackerFirst(t *testing.T) {
 	}
 	if got, err := Find(filepath.Join(root, "wt")); err != nil || got.Dir != own.Dir {
 		t.Fatalf("got %v, %v; want %s", got, err, own.Dir)
+	}
+}
+
+// A worktree whose .cairn is only a leftover uses the main checkout's tracker, so an issue filed there does not go away
+// with the worktree. When that tracker cannot be checked, it is an error.
+func TestFindWorktreePastALeftover(t *testing.T) {
+	root := t.TempDir()
+	worktree(t, root, "main", "wt", "", "")
+	s := ownBranch(t, filepath.Join(root, "main"))
+	wt := filepath.Join(root, "wt")
+	if err := os.MkdirAll(filepath.Join(wt, DirName, "milestones"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Find(wt); err != nil || got.Dir != s.Dir {
+		t.Fatalf("got %v, %v; want %s", got, err, s.Dir)
+	}
+	if os.Geteuid() <= 0 {
+		t.Skip("root reads any folder, and Windows has no such mode")
+	}
+	for _, folder := range []string{s.Dir, filepath.Join(root, "main")} {
+		if err := os.Chmod(folder, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
+		if got, err := Find(wt); err == nil || errors.Is(err, ErrNoTracker) {
+			t.Errorf("%s not readable: got %v, %v; want an error that is not ErrNoTracker", folder, got, err)
+		}
+		if err := os.Chmod(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

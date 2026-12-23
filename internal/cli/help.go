@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/splitleafhq/cairn/internal/store"
@@ -10,7 +11,17 @@ func runVersion(c *call) (output, error) {
 	return output{versionJSON{Version: c.env.Version}, "cairn " + c.env.Version + "\n"}, nil
 }
 
-func runHelp(*call) (output, error) {
+// runHelp prints the help, with the writing rules of the tracker the command would use, if there is one it can read.
+// dirErr is what is wrong with the folder of dirFlag: there is no such tracker then.
+func runHelp(c *call, dirErr error) (output, error) {
+	rules := slices.Clone(agentRules)
+	if dirErr == nil {
+		if s, err := c.findStore(); err == nil {
+			if cfg, err := s.Config(); err == nil {
+				rules = append(rules, writingRules(cfg)...)
+			}
+		}
+	}
 	const indent = "\n  "
 	text := "Usage: cairn [" + dirFlag + " <dir>] <command> [args]\n" +
 		"Cairn uses the .cairn here or in a folder above. Outside one, it uses the global tracker: the .cairn in the " +
@@ -21,19 +32,19 @@ func runHelp(*call) (output, error) {
 		`"total" on ls and search; failure prints {"ok": false, "error": {"code": "…", "message": "…"}}.` + "\n" +
 		"Writes take --as (or " + actorEnv + "), --persona and --model.\n\n" +
 		"Commands:" + indent + strings.Join(commandUsage, indent) + "\n\n" +
-		"Rules:" + indent + strings.Join(agentRules, indent) + "\n"
-	return output{helpJSON{Usage: commandUsage, Rules: agentRules}, text}, nil
+		"Rules:" + indent + strings.Join(rules, indent) + "\n"
+	return output{helpJSON{Usage: commandUsage, Rules: rules}, text}, nil
 }
 
 // commandUsage is one usage line per command, in the order help prints them.
 var commandUsage = []string{
 	`init [--own-branch]`,
-	`new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]`,
-	`edit <id> [--title t] [--body text] [--status s] [--tag +t|-t]... [--milestone m] [--due YYYY-MM-DD]`,
+	`new "title" [--body text | --body-file <file>] [--tag t]... [--milestone m] [--due YYYY-MM-DD]`,
+	`edit <id> [--title t] [--body text | --body-file <file>] [--status s] [--tag +t|-t]... [--milestone m] [--due YYYY-MM-DD]`,
 	`rm <id>`,
-	`show <id> [--retracted] [--branches]`,
+	`show <id> [<comment> | [--retracted] [--branches] [--limit N]]`,
 	`ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD] [--branches] [--limit N | --all]`,
-	`comment <id> --kind evidence|decision|result [--source s] "text"`,
+	`comment <id> --kind evidence|decision|result [--source s] ("text" | --body-file <file>)`,
 	`retract <id> <comment> --reason "text" [--disproved-by <comment>]`,
 	`purge <id> <comment>`,
 	`tags`,
@@ -50,6 +61,7 @@ var commandUsage = []string{
 var agentRules = []string{
 	"cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.",
 	"A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).",
+	"Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. \"-\" as the file is standard input.",
 	"Comment on an issue someone else owns rather than editing it: comments never conflict across branches.",
 	"evidence needs --source, decision quotes the owner, result says what was done.",
 	"To close an issue, add a result comment, then cairn edit <id> --status done.",

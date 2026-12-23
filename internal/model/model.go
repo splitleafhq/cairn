@@ -97,7 +97,13 @@ const (
 	keyEmbeddingsPrompt = "embeddings_prompt"
 	keyRetractedMatch   = "retracted_match"
 	keyCommit           = "commit"
+	keyIssueFormat      = "issue_format"
+	keyIssueMaxWords    = "issue_max_words"
+	keyCommentMaxWords  = "comment_max_words"
 )
+
+// FormatStory is the one issue_format there is: a user story, what done means, and a source.
+const FormatStory = "story"
 
 // TagGroupsKey is the config.yml key that lists the tag groups.
 const TagGroupsKey = keyTagGroups
@@ -169,6 +175,7 @@ type Milestone struct {
 
 // Config is config.yml: frontmatter only, with an empty body. Every key is optional. Closed and Archived name the
 // statuses that count as closed and archived, as IsClosed and IsArchived read them. Commit turns on commit on write.
+// IssueFormat, IssueMaxWords and CommentMaxWords are the tracker's writing rules, each off when "" or 0.
 type Config struct {
 	Statuses         []string
 	Closed           []string
@@ -180,12 +187,15 @@ type Config struct {
 	EmbeddingsPrompt string
 	RetractedMatch   float64
 	Commit           bool
+	IssueFormat      string
+	IssueMaxWords    int
+	CommentMaxWords  int
 	Extra            []doc.Field
 }
 
 // DefaultConfig is the config used for absent keys: statuses [backlog, open, in-progress, done], closed [done],
-// archived [archived], tag groups [severity, effort, area] and retracted_match 0.6, with GitHub sync, embeddings and
-// commit on write off.
+// archived [archived], tag groups [severity, effort, area] and retracted_match 0.6, with GitHub sync, embeddings,
+// commit on write and the writing rules off.
 func DefaultConfig() Config {
 	return Config{
 		Statuses:       []string{"backlog", "open", "in-progress", "done"},
@@ -324,7 +334,8 @@ func (m Milestone) Fields() []doc.Field {
 }
 
 // ParseConfig builds a Config from config.yml's frontmatter, taking DefaultConfig's value for each absent key. It
-// returns an error for a bad number, a commit that is not true or false, or a scalar where a list belongs.
+// returns an error for a bad number, a commit that is not true or false, an issue_format that is not FormatStory, a
+// number of words below 1, or a scalar where a list belongs.
 func ParseConfig(fields []doc.Field) (Config, error) {
 	def := DefaultConfig()
 	r := newReader(fields)
@@ -339,6 +350,9 @@ func ParseConfig(fields []doc.Field) (Config, error) {
 		EmbeddingsPrompt: r.text(keyEmbeddingsPrompt),
 		RetractedMatch:   r.float(keyRetractedMatch, def.RetractedMatch),
 		Commit:           r.boolean(keyCommit),
+		IssueFormat:      r.oneOf(keyIssueFormat, FormatStory),
+		IssueMaxWords:    r.positive(keyIssueMaxWords),
+		CommentMaxWords:  r.positive(keyCommentMaxWords),
 	}
 	if err := r.done(); err != nil {
 		return Config{}, err
@@ -348,9 +362,9 @@ func ParseConfig(fields []doc.Field) (Config, error) {
 }
 
 // Fields returns the config's frontmatter in the order statuses, closed, archived, tag_groups, github_repo,
-// embeddings_url, embeddings_model, embeddings_prompt, retracted_match, commit, then Extra. github_repo and the
-// embeddings keys are left out when empty, and
-// commit when false. Numbers are written with strconv.FormatFloat(f, 'g', -1, 64).
+// embeddings_url, embeddings_model, embeddings_prompt, retracted_match, commit, issue_format, issue_max_words,
+// comment_max_words, then Extra. retracted_match is written with strconv.FormatFloat(f, 'g', -1, 64), and github_repo
+// and every key that is off by default only when it is set.
 func (c Config) Fields() []doc.Field {
 	var w writer
 	w.list(keyStatuses, c.Statuses)
@@ -363,6 +377,9 @@ func (c Config) Fields() []doc.Field {
 	w.optText(keyEmbeddingsPrompt, c.EmbeddingsPrompt)
 	w.float(keyRetractedMatch, c.RetractedMatch)
 	w.optTrue(keyCommit, c.Commit)
+	w.optText(keyIssueFormat, c.IssueFormat)
+	w.optNumber(keyIssueMaxWords, c.IssueMaxWords)
+	w.optNumber(keyCommentMaxWords, c.CommentMaxWords)
 	return w.with(c.Extra)
 }
 

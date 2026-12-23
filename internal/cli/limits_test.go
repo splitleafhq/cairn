@@ -225,7 +225,7 @@ func TestLimitUsageErrors(t *testing.T) {
 		{"search", "one", "--limit", "0"},
 		{"search", "one", "--all", "--limit", "2"},
 		{"show", id, "--all"},
-		{"show", id, "--limit", "1"},
+		{"show", id, "--limit", "0"},
 		{"tags", "--all"},
 		{"milestones", "--limit", "3"},
 	} {

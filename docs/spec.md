@@ -32,8 +32,8 @@ no editor, JSON on request.
 
 ### Write lock
 - A write (`new`, `edit`, `rm`, `comment`, `retract`, `purge`, `milestone new`, `milestone edit`) holds the tracker's
-  lock from before it first reads until its commit is done. Another write to the same tracker waits for it. Reading
-  takes no lock.
+  lock from before it first reads the tracker until its commit is done. Another write to the same tracker waits for it.
+  Reading takes no lock.
 - The lock is the operating system's (`flock`) on `.cairn/.cairn-tmp-lock`. It ends with the process that holds it, so
   a write that is killed blocks nobody, and the file that stays behind means nothing.
 - A write waits at most 30 seconds. Then it changes nothing and exits 1 with a message that says so, and the caller
@@ -60,8 +60,12 @@ no editor, JSON on request.
    `-C` is read only before the command; anywhere after it, a flag's value included, it is a usage error. `--help`
    and `-h` still win.
 2. Otherwise, the first `.cairn` found walking up from the current folder, as "A branch of its own" says for linked
-   worktrees: a repository's own tracker always wins. A `.cairn` that cannot be checked, as when it is a link into a
-   folder that cannot be read, is an error, never a reason to go on to the global tracker.
+   worktrees: a repository's own tracker always wins. The walk starts in the folder's real path, with links resolved.
+   A `.cairn` or a linked worktree's main checkout that cannot be checked, as when it is a link to nothing or in a
+   folder that cannot be read, is an error, never a reason to go on to the global tracker. A `.cairn` folder with no
+   `config.yml`, no `.git` and no file under `issues/` and `milestones/` (names that start with `.` don't count) is no
+   tracker, and the walk goes on: git leaves one behind when it takes a tracker away with its branch. `init` says it is
+   in the way.
 3. Otherwise, the global tracker: the `.cairn` in the folder that the user config file names with its `tracker` key.
 4. Otherwise, the `no_tracker` error.
 
@@ -148,11 +152,15 @@ embeddings_model: model-name
 embeddings_prompt: "task: sentence similarity | query: "
 retracted_match: 0.6
 commit: false
+issue_format: story
+issue_max_words: 200
+comment_max_words: 150
 ---
 ```
-Every key is optional. Shown above with the defaults, except that `github_repo`, `embeddings_url`, `embeddings_model`
-and `embeddings_prompt` are off when absent. `commit` is `true` or `false`. `github_repo` is for the GitHub sync, which
-is not built yet: until then no command uses it.
+Every key is optional. Shown above with the defaults, except that `github_repo`, `embeddings_url`, `embeddings_model`,
+`embeddings_prompt`, `issue_format`, `issue_max_words` and `comment_max_words` are off when absent. `commit` is `true` or
+`false`. The last three are the tracker's writing rules (see "Writing rules" below). `github_repo` is for the GitHub
+sync, which is not built yet: until then no command uses it.
 
 `embeddings_model` is sent to the endpoint as `model`, and is left out when empty. `embeddings_prompt` is put before
 every text before it is embedded, and is empty by default. Some models need one: measured on one tracker, EmbeddingGemma
@@ -177,11 +185,11 @@ With the defaults, `done` is closed, and `edit` can archive an issue only once t
 | Start | `cairn init [--own-branch]` |
 | Lists | `cairn tags`, `cairn milestones`, `cairn ls [--status s] [--closed] [--archived] [--owed] [--tag t] [--milestone m] [--due-before d] [--branches] [--limit N \| --all]` |
 | Milestones | `cairn milestone new <id> "title" [--due d]`, `cairn milestone edit <id> [--title t] [--status s] [--due d]` |
-| Add | `cairn new "title" [--body text] [--tag t]... [--milestone m] [--due d]` |
-| Edit | `cairn edit <id> [--title t] [--body text] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]` |
+| Add | `cairn new "title" [--body text \| --body-file <file>] [--tag t]... [--milestone m] [--due d]` |
+| Edit | `cairn edit <id> [--title t] [--body text \| --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]` |
 | Delete | `cairn rm <id>` |
-| Read | `cairn show <id> [--retracted] [--branches]` |
-| Comment | `cairn comment <id> --kind evidence\|decision\|result [--source s] "text"` |
+| Read | `cairn show <id> [<comment> \| [--retracted] [--branches] [--limit N]]` |
+| Comment | `cairn comment <id> --kind evidence\|decision\|result [--source s] ("text" \| --body-file <file>)` |
 | Retract | `cairn retract <id> <comment> --reason "…" [--disproved-by <comment>]` |
 | Purge | `cairn purge <id> <comment>` |
 | Search | `cairn search "words" [--archived] [--limit N \| --all]`, `cairn search --meaning "text"` |
@@ -194,6 +202,9 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
 
 - `new` and `edit --title` check a new or changed title against the title rule below; an edit that does not change
   the title never checks it.
+- `--body-file` gives the text as the file holds it, as `gh` does: the file's name is read from the current folder when
+  it is relative, and `-` is standard input. The text is read before the write takes its lock. A text given twice is a
+  usage error, and a file that can't be read is an error.
 - Every write takes `--as <actor>` and, optionally, `--persona <p>` and `--model <m>`. The actor can also come from the
   `CAIRN_ACTOR` environment variable. `new` and `comment` record all three as `by`, `persona` and `model`; `retract`
   records the actor as `retracted_by`.
@@ -216,14 +227,15 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   - 2: usage;
   - 4: not found (3 is not used).
 - `help` prints how to call Cairn, where it finds its tracker, what `--json` prints, the flags that every write takes,
-  one usage line per command, then the rules below, word for word. With `--json` its data is
-  `{"usage": [...], "rules": [...]}`. `help` with any arguments, and `--help` or `-h` on any command before `--`, print
-  the same and exit 0.
+  one usage line per command, then the rules below, word for word. When it is run where Cairn finds a tracker, those of
+  the tracker's writing rules that are on come last. With `--json` its data is `{"usage": [...], "rules": [...]}`.
+  `help` with any arguments, and `--help` or `-h` on any command before `--`, print the same and exit 0.
 
 ## Rules
 An agent with only the binary learns these from `cairn help`:
 - cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.
 - A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).
+- Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. "-" as the file is standard input.
 - Comment on an issue someone else owns rather than editing it: comments never conflict across branches.
 - evidence needs --source, decision quotes the owner, result says what was done.
 - To close an issue, add a result comment, then cairn edit <id> --status done.
@@ -252,6 +264,8 @@ An agent with only the binary learns these from `cairn help`:
   decision that needs nothing built gets a result that says so, and so does a parked issue, naming what brings it back.
 - `retract` keeps the comment where it is and adds the retracted fields.
 - `show` leaves retracted comments out, in text and in `--json`. `show --retracted` includes them, marked.
+- `show --limit N` prints the issue with its newest N comments, and when that leaves some out it warns `5 of 41 comments
+  shown; leave out --limit for all`. `show <id> <comment>` prints that comment alone, retracted or not.
 - A new comment whose word-overlap score (below) with a retracted comment on the same issue reaches `retracted_match`
   is still added, with a warning that names the retracted comment and its reason. With `--json` its data lists them
   as `retracted_matches`.
@@ -311,6 +325,32 @@ stderr and in the JSON `warnings`. There is no `--force`.
 
 The rule covers issue titles only: `milestone new` and `milestone edit` still check only that the title is not blank.
 
+## Writing rules
+A tracker can ask for issues in one form and for short texts, with three keys in its `config.yml`. All are off by
+default. A word is what is between white space.
+
+- `issue_format: story` is the one format there is. The body of a new issue is then:
+  ```
+  As the owner, I want the last row in every export, so that the totals add up.
+
+  Done when:
+  - An export of a file without a last line break has every row.
+
+  Source: export_test.go:42 fails.
+  ```
+  - It starts with the story, in one paragraph: "As", "I want" and "so that", in that order.
+  - "Done when" has a list with at least one item. "Source" comes after it and is not empty: the owner's words, or the
+    failure that was seen.
+  - Those two may also be written as headings (`## Done when`) or in bold, in any case. A heading
+    ends the section before it, and other sections may stand between them or after.
+  - In a block of code nothing is a heading or a list. The block can be the source, such as a log.
+- `issue_max_words: N` is the most words the body of a new issue may have.
+- `comment_max_words: N` is the most words a comment should have. Both take a whole number above zero.
+
+`new` refuses a body that breaks the first two, as a usage error (exit 2) that lists everything wrong with it and how to
+put it right. `edit` refuses one too, unless the body it replaces breaks them already: issues from before the rules can
+still be edited. `comment` keeps a longer comment and warns, since a refusal would cost more than the words it saves.
+
 ## Board
 `cairn board` is the tracker as a board for a person to look at, as `ls` and `show` are for an agent. It only reads.
 - One column per status, in the order of the config's `statuses`, empty ones included. A status that an issue has and
@@ -338,7 +378,8 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
   Git works on the repository of the folder Cairn runs it in, whatever `GIT_DIR` and the like say, so a write from a
   hook or an alias of the code repository still commits where the tracker is.
 - `ls --branches` and `show --branches` add what active branches committed. The default branch is the one
-  `origin/HEAD` names, else `main`, else `master`. An active branch is a local branch, in any worktree, that:
+  `origin/HEAD` names, whether or not there is a local branch of that name, else `main`, else `master`. An active
+  branch is a local branch, in any worktree, that:
   - is not the default branch or the branch checked out here;
   - shares history with the default branch, and has commits that are not in it. A squash merge doesn't change that:
     delete the branch after one, or it stays active until its last commit is 14 days old;
@@ -384,6 +425,10 @@ The rule covers issue titles only: `milestone new` and `milestone edit` still ch
   - an agent that can push only its own branch cannot push `cairn`;
   - `git clean -ffdx` in the code repository deletes `.cairn/`, with any commits not yet pushed;
   - a change to `config.yml` is committed by hand;
+  - checking out a code branch that holds a `.cairn/` of its own, such as one from before the move, writes that branch's
+    files over the tracker's. While it is checked out its `config.yml` counts, which can turn commit on write off. Going
+    back takes `config.yml` away, and then every command that needs it stops and names the `git checkout` that brings
+    it back. Commit the issues written in between by hand;
   - on a public repository, the `cairn` branch is public too.
 
 ## Commit on write (optional)

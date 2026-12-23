@@ -13,8 +13,14 @@ import (
 // kinds are the kinds comment takes.
 var kinds = []string{model.KindEvidence, model.KindDecision, model.KindResult}
 
+// commentArgs is comment's usage error for any other arguments.
+const commentArgs = "comment requires exactly one issue id, and one text or --" + flagBodyFile
+
 func runComment(c *call) (output, error) {
-	issueID, text := c.args[0], c.args[1]
+	issueID, inFile := c.args[0], c.anyGiven(flagBodyFile)
+	if inFile != (len(c.args) == 1) || len(c.args) > 2 {
+		return output{}, usageError(commentArgs)
+	}
 	kind := c.value(flagKind)
 	if !slices.Contains(kinds, kind) {
 		return output{}, usageError("kind must be evidence, decision or result")
@@ -23,12 +29,19 @@ func runComment(c *call) (output, error) {
 	if kind == model.KindEvidence && blank(source) {
 		return output{}, usageError("evidence requires --source")
 	}
-	if blank(text) {
-		return output{}, usageError("comment text must not be blank")
-	}
-	actor, err := c.actor()
+	actor, err := c.actor() // before the text, which can wait for standard input
 	if err != nil {
 		return output{}, err
+	}
+	text, _, err := c.text()
+	if err != nil {
+		return output{}, err
+	}
+	if !inFile {
+		text = c.args[1]
+	}
+	if blank(text) {
+		return output{}, usageError("comment text must not be blank")
 	}
 	s, err := c.openStore()
 	if err != nil {
@@ -41,6 +54,9 @@ func runComment(c *call) (output, error) {
 	cfg, err := s.Config()
 	if err != nil {
 		return output{}, err
+	}
+	if n := wordCount(text); cfg.CommentMaxWords > 0 && n > cfg.CommentMaxWords {
+		c.warn(fmt.Sprintf("comment has %d words (limit %d): keep the next one shorter", n, cfg.CommentMaxWords))
 	}
 	matches := []retractedMatchJSON{}
 	for _, old := range comments {
@@ -69,7 +85,7 @@ func runComment(c *call) (output, error) {
 	if err := s.SaveComment(issueID, cm); err != nil {
 		return output{}, err
 	}
-	c.wroteIssue(s, issueID)
+	c.wroteComment(s, issueID, cm.ID)
 	return output{commentResultJSON{Comment: commentData(cm), RetractedMatches: matches}, cm.ID + "\n"}, nil
 }
 
@@ -113,7 +129,7 @@ func runRetract(c *call) (output, error) {
 	if err := s.SaveComment(issueID, cm); err != nil {
 		return output{}, err
 	}
-	c.wroteIssue(s, issueID)
+	c.wroteComment(s, issueID, commentID)
 	return output{commentData(cm), "retracted " + commentID + "\n"}, nil
 }
 
@@ -132,7 +148,7 @@ func runPurge(c *call) (output, error) {
 		}
 		return output{}, noIssue(err, issueID)
 	}
-	c.wroteIssue(s, issueID)
+	c.wroteComment(s, issueID, commentID)
 	return output{purgeJSON{ID: issueID, Comment: commentID}, "purged " + commentID + "\n"}, nil
 }
 
