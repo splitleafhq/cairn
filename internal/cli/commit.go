@@ -60,24 +60,29 @@ func (c *call) commit(command string) {
 	msg := fmt.Sprintf("%s%s %s (by %s)", commitPrefix, command, w.id, actor)
 	g := gitRepo{dir: w.store.Dir}
 	spec := literal + w.path
-	_, err = g.run("add", "-A", "--", spec)
+	add := []string{"add", "-A", "--", spec}
+	written := exists(filepath.Join(w.store.Dir, w.file))
+	if written {
+		add = append(add, literal+w.file) // by name, since git skips an ignored file in a folder without an error
+	}
+	_, err = g.run(add...)
 	if err == nil {
 		_, err = g.run("commit", "-m", msg, "--", spec)
 	}
-	if err != nil && (g.ignored(w.path) || exists(filepath.Join(w.store.Dir, w.file)) && g.ignored(w.file) || !g.clean(spec)) {
+	if err != nil && (written && g.ignored(w.file) || !g.clean(spec)) {
 		c.warn(notCommittedPrefix + err.Error())
 	}
 }
 
-// clean reports whether git status shows nothing to commit at p. It takes no optional lock, so it does not get in the
-// way of the writer it is checking on.
+// clean reports whether git status shows nothing to commit at p, untracked files included whatever the config says. It
+// takes no optional lock, so it does not get in the way of the writer it is checking on.
 func (g gitRepo) clean(p string) bool {
-	out, err := g.run("--no-optional-locks", "status", "--porcelain", "--", p)
+	out, err := g.run("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", "--", p)
 	return err == nil && len(out) == 0
 }
 
-// ignored reports whether the repository ignores p itself. git status lists nothing at an ignored path, but git add
-// refuses it, or passes over it inside a folder, so the write is left uncommitted. Ignored files inside p do not count.
+// ignored reports whether the repository ignores the file p, by its own name or a folder's. git status lists nothing
+// there, but git add refuses it, so the write is left uncommitted.
 func (g gitRepo) ignored(p string) bool {
 	_, err := g.run("check-ignore", "-q", "--", p)
 	return err == nil

@@ -360,6 +360,11 @@ func TestCommitIgnoredFiles(t *testing.T) {
 	if tr.headCommit() != before {
 		t.Error("committed an ignored file")
 	}
+	// Another change in the folder that git does take is no reason to be silent about the comment that it skips.
+	appendTo(t, filepath.Join(tr.dir, ".cairn", "issues", id, "issue.md"), "By hand.\n")
+	if _, _, errOut := tr.run("comment", id, "--kind", "result", "again"); !strings.Contains(errOut, "not committed: ") {
+		t.Errorf("with another change in the folder: stderr %q, want a warning that it is not committed", errOut)
+	}
 
 	// Someone's own ignored file and folder beside a change that another writer has committed are no reason to warn.
 	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "!.cairn/**/*.md\nnotes.md\nscratch/\n")
@@ -383,6 +388,20 @@ func TestCommitIgnoredFiles(t *testing.T) {
 	c.commit("edit")
 	if c.warnings != nil {
 		t.Errorf("warnings %q, want none", c.warnings)
+	}
+}
+
+// A config that hides untracked files from git status does not hide a new comment that was not committed.
+func TestCommitFailureWithUntrackedFilesHidden(t *testing.T) {
+	tr := commitTracker(t, "")
+	id := tr.write("new", "a")
+	tr.git("config", "status.showUntrackedFiles", "no")
+	if err := os.WriteFile(filepath.Join(tr.dir, ".git", "index.lock"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := tr.run("comment", id, "--kind", "result", "done")
+	if code != 0 || !strings.Contains(errOut, "not committed: ") {
+		t.Errorf("exit %d, stderr %q, want a warning that it is not committed", code, errOut)
 	}
 }
 
