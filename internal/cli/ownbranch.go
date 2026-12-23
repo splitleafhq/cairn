@@ -100,7 +100,7 @@ func (c *call) initOwnBranch() (output, error) {
 	}
 	url := ""
 	if out, err := g.run("remote", "get-url", originName); err == nil {
-		url = strings.TrimSuffix(string(out), "\n")
+		url = remoteFrom(c.env.Dir, strings.TrimSuffix(string(out), "\n"))
 	}
 	if url != "" && !fetched {
 		if err := c.refuseUnfetched(g); err != nil {
@@ -233,6 +233,16 @@ func setUpOwnBranch(dir, url string) error {
 		}
 	}
 	return nil
+}
+
+// remoteFrom is a remote's url as another repository can use it: a path, which git reads from the folder of the
+// repository that names it, is made absolute from dir. As git does, it takes a url with a ":" before any "/" for no path.
+func remoteFrom(dir, url string) string {
+	first, _, _ := strings.Cut(url, "/")
+	if filepath.IsAbs(url) || strings.Contains(first, ":") {
+		return url
+	}
+	return filepath.Join(dir, url)
 }
 
 // addExclude adds excludeLine to the exclude file at path, making the file and its folder when they are missing, and

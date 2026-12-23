@@ -61,9 +61,9 @@
 // in the background. When git fails (no git, no repository, git's own lock, a hook), or config.yml cannot be read after
 // a write that did not need it, the write stands and the command still succeeds, with the warning "not committed: <the
 // error>". But when git status then shows nothing left to commit at the path, another writer committed the change
-// first, and there is no warning, unless git ignores the path itself: git status shows nothing there and git add
-// refuses it, so it still warns. Ignored files inside the path do not count. A write that fails commits nothing, and
-// init commits only as init --own-branch describes.
+// first, and there is no warning, unless git ignores the path or one of Cairn's files in it: git add refuses that or
+// skips it, so it still warns. Other ignored files inside the path do not count. A write that fails commits nothing,
+// and init commits only as init --own-branch describes.
 //
 // Similar issues: after new has filed its issue, it compares the new title with the title of every other issue in the
 // tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest score first,

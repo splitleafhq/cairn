@@ -345,6 +345,23 @@ func TestCommitIgnoredByTheRepository(t *testing.T) {
 	}
 }
 
+// A repository that ignores Cairn's files, but not their folder, stages nothing and says nothing.
+func TestCommitIgnoredFiles(t *testing.T) {
+	tr := commitTracker(t, "")
+	id := tr.write("new", "Committed before the line")
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "*.md\n")
+	before := tr.headCommit()
+	for _, args := range [][]string{{"new", "Second"}, {"comment", id, "--kind", "result", "done"}} {
+		code, _, errOut := tr.run(args...)
+		if code != 0 || strings.Count(errOut, "cairn: warning: not committed: ") != 1 {
+			t.Errorf("%q: exit %d, stderr %q, want one warning that it is not committed", args, code, errOut)
+		}
+	}
+	if tr.headCommit() != before {
+		t.Error("committed an ignored file")
+	}
+}
+
 // Without a repository, and without git at all, a write still succeeds, with the warning.
 func TestCommitWithoutARepository(t *testing.T) {
 	tr := newTracker(t)

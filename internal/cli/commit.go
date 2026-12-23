@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/splitleafhq/cairn/internal/store"
 )
@@ -54,21 +56,26 @@ func (c *call) commit(command string) {
 	if err == nil {
 		_, err = g.run("commit", "-m", msg, "--", spec)
 	}
-	if err != nil && (g.ignored(w.path) || !g.clean(spec)) {
+	if err != nil && !g.clean(spec) {
 		c.warn(notCommittedPrefix + err.Error())
 	}
 }
 
-// clean reports whether git status shows nothing to commit at p. It takes no optional lock, so it does not get in the
-// way of the writer it is checking on.
-func (g gitRepo) clean(p string) bool {
-	out, err := g.run("--no-optional-locks", "status", "--porcelain", "--", p)
-	return err == nil && len(out) == 0
-}
+// What clean reads in git status's output: the start of an ignored path's line, and the end of the names of Cairn's
+// files.
+const (
+	ignoredMark = "!! "
+	cairnExt    = ".md"
+)
 
-// ignored reports whether the repository ignores p itself. git status lists nothing at an ignored path, but git add
-// refuses it, so the write is left uncommitted. Ignored files inside p do not count.
-func (g gitRepo) ignored(p string) bool {
-	_, err := g.run("check-ignore", "-q", "--", p)
-	return err == nil
+// clean reports whether git status shows nothing left to commit at p. A file or folder of Cairn's that the repository
+// ignores is left: git add skips it or refuses it. An ignored file that is not Cairn's does not count. It takes no
+// optional lock, so it does not get in the way of the writer it is checking on.
+func (g gitRepo) clean(p string) bool {
+	// Named, since a config can turn untracked files off, and git then refuses --ignored.
+	out, err := g.run("--no-optional-locks", "status", "--porcelain", "-z", "--ignored", "--untracked-files=normal", "--", p)
+	return err == nil && !slices.ContainsFunc(records(out, "\x00"), func(line string) bool {
+		name, ignored := strings.CutPrefix(line, ignoredMark)
+		return !ignored || strings.HasSuffix(name, "/") || strings.HasSuffix(name, cairnExt)
+	})
 }

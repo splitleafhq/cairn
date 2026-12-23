@@ -384,6 +384,32 @@ func TestOwnBranchWorktree(t *testing.T) {
 	noCairn(t, wt.dir)
 }
 
+// An origin that is a path from the code's folder still leads to it from the tracker's, so its first push arrives.
+func TestInitOwnBranchRelativeOrigin(t *testing.T) {
+	for _, url := range []string{"../origin.git", "sub/../../origin.git"} {
+		tr := codeClone(t)
+		if err := os.Mkdir(filepath.Join(tr.dir, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		tr.git("remote", "set-url", "origin", url)
+		tr.write("init", "--own-branch")
+		tr.git("-C", ".cairn", "push", "-q")
+		if got := tr.git("ls-remote", "origin", "refs/heads/cairn"); got == "" {
+			t.Errorf("origin %s: the tracker's push did not reach it", url)
+		}
+	}
+	tr := codeClone(t)
+	const remote = "git@example.com:test/code.git"
+	tr.git("remote", "set-url", "origin", remote)
+	tr.git("config", "core.sshCommand", "false")
+	if code, _, errOut := tr.run("init", "--own-branch"); code != 0 {
+		t.Fatalf("exit %d, %s", code, errOut)
+	}
+	if got := tr.git("-C", ".cairn", "remote", "get-url", "origin"); got != remote+"\n" {
+		t.Errorf("origin %q, want %q as it is", got, remote)
+	}
+}
+
 // init --own-branch runs in a main checkout's top folder, and refuses an origin/cairn that is not a tracker. A
 // refusal leaves no .cairn and no exclude line. Plain init takes such a branch for what it is, a code branch.
 func TestInitOwnBranchRefused(t *testing.T) {

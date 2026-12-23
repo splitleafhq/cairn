@@ -311,6 +311,29 @@ func TestBranchesDefaultFromOrigin(t *testing.T) {
 	}
 }
 
+// A clone that never checked out the default branch has no local copy of it. origin/HEAD still names it, before main.
+func TestBranchesDefaultNotLocal(t *testing.T) {
+	tr := gitTracker(t, "main", ".")
+	tr.git("switch", "-q", "-c", "done")
+	tr.issue("new", "Finished on trunk")
+	tr.commit(t0.Add(-time.Hour), "done")
+	tr.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+	tr.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	tr.git("switch", "-q", "-c", "feat")
+	f := tr.issue("new", "In progress").ID
+	tr.commit(t0.Add(-time.Hour), "feat")
+	tr.git("switch", "-q", "main")
+	want := f + "\tbacklog\tIn progress\tfeat\n"
+	if code, out, errOut := tr.run("ls", "--branches"); code != 0 || out != want {
+		t.Errorf("exit %d, %q, %q, want %q", code, out, errOut, want)
+	}
+	tr.git("switch", "-q", "--detach")
+	tr.git("branch", "-q", "-D", "main")
+	if code, out, errOut := tr.run("ls", "--branches"); code != 0 || out != want {
+		t.Errorf("without a local main: exit %d, %q, %q, want %q", code, out, errOut, want)
+	}
+}
+
 // Without origin/HEAD, main or master, there is no default branch to compare with.
 func TestBranchesNeedADefault(t *testing.T) {
 	tr := gitTracker(t, "trunk", ".")
