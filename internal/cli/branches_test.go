@@ -356,6 +356,7 @@ func TestBranchesNeedGit(t *testing.T) {
 	plain.wantError(1, "error", "show", a, "--branches")
 
 	tr, onMain, _, _, _ := lsTracker(t)
+	tr.wantError(4, "not_found", "show", "", "--branches")
 	t.Setenv("PATH", t.TempDir())
 	if code, _, errOut := tr.run("ls"); code != 0 {
 		t.Fatalf("ls needs no git: exit %d, %s", code, errOut)

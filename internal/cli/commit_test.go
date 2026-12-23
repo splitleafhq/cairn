@@ -360,6 +360,30 @@ func TestCommitIgnoredFiles(t *testing.T) {
 	if tr.headCommit() != before {
 		t.Error("committed an ignored file")
 	}
+
+	// Someone's own ignored file and folder beside a change that another writer has committed are no reason to warn.
+	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "!.cairn/**/*.md\nnotes.md\nscratch/\n")
+	folder := filepath.Join(tr.dir, ".cairn", "issues", id)
+	if err := os.Mkdir(filepath.Join(folder, "scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"notes.md", "scratch/a"} {
+		if err := os.WriteFile(filepath.Join(folder, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.git("add", "-A", ".cairn")
+	tr.git("commit", "-q", "-m", "all")
+	s, err := store.Find(tr.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &call{env: Env{Dir: tr.dir, Getenv: func(k string) string { return tr.env[k] }}}
+	c.wroteIssue(s, id)
+	c.commit("edit")
+	if c.warnings != nil {
+		t.Errorf("warnings %q, want none", c.warnings)
+	}
 }
 
 // Without a repository, and without git at all, a write still succeeds, with the warning.

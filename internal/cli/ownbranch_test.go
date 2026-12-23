@@ -398,15 +398,18 @@ func TestInitOwnBranchRelativeOrigin(t *testing.T) {
 			t.Errorf("origin %s: the tracker's push did not reach it", url)
 		}
 	}
-	tr := codeClone(t)
-	const remote = "git@example.com:test/code.git"
-	tr.git("remote", "set-url", "origin", remote)
-	tr.git("config", "core.sshCommand", "false")
-	if code, _, errOut := tr.run("init", "--own-branch"); code != 0 {
-		t.Fatalf("exit %d, %s", code, errOut)
+	tr := &tracker{dir: t.TempDir()}
+	for _, url := range []string{"git@example.com:test/code.git", "~/code.git"} {
+		if got := remoteFrom(tr.dir, url); got != url {
+			t.Errorf("origin %s became %s", url, got)
+		}
 	}
-	if got := tr.git("-C", ".cairn", "remote", "get-url", "origin"); got != remote+"\n" {
-		t.Errorf("origin %q, want %q as it is", got, remote)
+	link := filepath.Join(tr.dir, "link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if got, want := remoteFrom(tr.dir, "link/../origin.git"), link+"/../origin.git"; got != want {
+		t.Errorf("a path through a link became %s, want %s", got, want)
 	}
 }
 
