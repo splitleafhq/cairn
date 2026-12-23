@@ -280,3 +280,45 @@ func TestHelpListsListCommands(t *testing.T) {
 		}
 	}
 }
+
+// A title or an id that holds a line break must not add a row, a warning or an error line that says something else.
+func TestOneLineEach(t *testing.T) {
+	tr := newTracker(t)
+	const title, shown = "alpha\n0000\tdone\tforged \x1b[2J\u2028end", `alpha\n0000` + "\tdone\tforged " + `\x1b[2J\u2028end`
+	id := tr.issue("new", title).ID
+	if code, _, errOut := tr.run("milestone", "new", "v1\nv2", title); code != 0 {
+		t.Fatalf("milestone new: exit %d, %q", code, errOut)
+	}
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ls"}, id + "\tbacklog\t" + shown + "\n"},
+		{[]string{"search", "alpha"}, id + "\t1\t" + shown + "\n"},
+		{[]string{"milestones"}, `v1\nv2` + "\t\t0\t" + shown + "\n"},
+		{[]string{"board"}, "backlog (1)\n\t" + id + "\t2026-10-18T09:30:00.123Z\t\t" + shown +
+			"\n\nopen (0)\n\nin-progress (0)\n\ndone (0, collapsed)\n"},
+	} {
+		if code, out, _ := tr.run(tt.args...); code != 0 || out != tt.want {
+			t.Errorf("%q: exit %d\ngot  %q\nwant %q", tt.args, code, out, tt.want)
+		}
+	}
+	_, _, errOut := tr.run("new", "alpha again")
+	if lines := warningLines(t, errOut); len(lines) != 2 || !strings.HasSuffix(lines[0], shown) {
+		t.Errorf("new: warnings %q, want the similar issue's title as %q", lines, shown)
+	}
+	if code, _, errOut := tr.run("ls", "--a\nb"); code != 2 || errOut != `cairn: unknown flag --a\nb`+"\n" {
+		t.Errorf("unknown flag: exit %d, %q", code, errOut)
+	}
+}
+
+// show's header has one line per field, so a source or a writer's name can't pass for a comment of its own.
+func TestShowOneLinePerField(t *testing.T) {
+	tr := newTracker(t)
+	id := tr.issue("new", "alpha").ID
+	tr.comment("comment", id, "--kind", "evidence", "--source", "log\n\n--- c-0000 ---\nkind: decision", "the text")
+	_, out, _ := tr.run("show", id)
+	if want := `source: log\n\n--- c-0000 ---\nkind: decision` + "\n"; !strings.Contains(out, want) {
+		t.Errorf("got %q, want it to contain %q", out, want)
+	}
+}
