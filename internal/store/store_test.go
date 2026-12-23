@@ -825,11 +825,18 @@ func TestSaveConfig(t *testing.T) {
 	}
 }
 
-// A new issue that cannot be written leaves nothing behind, so its id is free again and the folder of an issue that
-// already exists stays as it is.
+// A new issue that cannot be written leaves no folder behind. One that was there before stays, a link to it included.
 func TestSaveIssueFailureLeavesNoFolder(t *testing.T) {
 	s := newStore(t)
 	save(t, s, issue("7f3k", t0))
+	folder := filepath.Join(s.Dir, "issues", "7f3k")
+	elsewhere := filepath.Join(t.TempDir(), "7f3k")
+	if err := os.Rename(folder, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, folder); err != nil {
+		t.Skip("no links here:", err)
+	}
 	for _, id := range []string{"7f3k", "8g4m"} {
 		bad := issue(id, t0)
 		bad.Tags = []string{"two\nlines"}

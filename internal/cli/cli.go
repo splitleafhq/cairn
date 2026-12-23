@@ -219,9 +219,9 @@
 //   - help prints a line that says what --json prints, then commandUsage, one usage line per command, then
 //     agentRules, the rules in docs/spec.md. Data: {"usage": commandUsage, "rules": agentRules}.
 //
-// A tag is non-empty with no white space, ",", "[" or "]". When it has a ":", the part before the first ":" must be one of
-// the config's tag_groups. A milestone, as an id or as what an issue names, has no "/" and does not start with ".";
-// an issue's milestone can also be "", for none.
+// A tag is non-empty with no space, line break, ",", "[" or "]", and no white space at either end. When it has a ":",
+// the part before the first ":" must be one of the config's tag_groups. A milestone, as an id or as what an issue
+// names, has no "/" and does not start with "."; an issue's milestone can also be "", for none.
 //
 // A milestone in data is {"id", "title", "status", "due"}, every key always present ("" when due is not set).
 //
