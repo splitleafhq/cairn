@@ -26,7 +26,9 @@
 // stdout. A command that succeeds with warnings still exits 0, and prints each warning in both modes as one line
 // "cairn: warning: <message>" on stderr. With --json, its envelope also has "warnings": [<message>, …], in the same
 // order, and without warnings it has no "warnings" key. A command that fails prints no warnings. JSON writes <, > and &
-// as they are, not as \u003c, \u003e and \u0026. ls and search also have "total" in their envelope, after "data", as
+// as they are, not as \u003c, \u003e and \u0026. Text output prints every line as model.OneLine
+// gives it, so a line break in a title, an id or a path starts no new line; bodies are printed as they are, and --json
+// gives every value whole. ls and search also have "total" in their envelope, after "data", as
 // --limit below says; no other command's envelope has it.
 //
 // Exit codes and error codes:
@@ -264,6 +266,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/splitleafhq/cairn/internal/model"
 	"github.com/splitleafhq/cairn/internal/store"
 )
 
@@ -711,9 +714,9 @@ func (c *call) actor() (string, error) {
 	return as, nil
 }
 
-// warn adds a warning, which Run prints when the command succeeds.
+// warn adds a warning, which Run prints when the command succeeds, as one line.
 func (c *call) warn(msg string) {
-	c.warnings = append(c.warnings, msg)
+	c.warnings = append(c.warnings, model.OneLine(msg))
 }
 
 // print writes out to stdout: its data in the success envelope with --json, else its text.
@@ -723,6 +726,11 @@ func (c *call) print(out output, jsonOn bool) error {
 	}
 	_, err := io.WriteString(c.env.Stdout, out.text)
 	return err
+}
+
+// line is one line of text output, as model.OneLine gives it, so that no value in it starts a line of its own.
+func line(format string, a ...any) string {
+	return model.OneLine(fmt.Sprintf(format, a...)) + "\n"
 }
 
 // writeJSON writes v to w as one line of JSON, with <, > and & as they are.
@@ -735,11 +743,12 @@ func writeJSON(w io.Writer, v any) error {
 // fail reports err as the package doc describes and returns its exit code.
 func (c *call) fail(err error, jsonOn bool) int {
 	f := failureOf(err)
+	msg := model.OneLine(f.msg)
 	if jsonOn {
 		// Stdout has already failed if this does; the message still goes to stderr.
-		_ = writeJSON(c.env.Stdout, failureJSON{Error: errorJSON{Code: f.code, Message: f.msg}})
+		_ = writeJSON(c.env.Stdout, failureJSON{Error: errorJSON{Code: f.code, Message: msg}})
 	}
-	fmt.Fprintln(c.env.Stderr, messagePrefix+f.msg)
+	fmt.Fprintln(c.env.Stderr, messagePrefix+msg)
 	return f.exit
 }
 
