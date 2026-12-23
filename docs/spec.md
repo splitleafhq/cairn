@@ -45,13 +45,14 @@ no editor, JSON on request.
   would wait for is the one that started it, so it fails after the 30 seconds.
 - The lock is between Cairn's writes. Git run by hand in the tracker's repository, and a Cairn from before the lock,
   don't wait for it, and a write can still meet them.
-- Git tidies a repository up after some commits (`git maintenance run --auto`), by default in the background, where the
-  lock would not cover it. Git 2.54.0 can then run several at once and lose commits; 2.55.0 fixes that. So Cairn has
-  git do it before the commit returns (`maintenance.autoDetach=false`, on Cairn's own git commands only), and now and
-  then a write takes some seconds longer. Git run by hand on that version still needs the setting in the tracker's
-  repository, or a newer git.
-- On Windows there is no lock, because Go's standard library has none there: the last of two writes to the same issue
-  wins, and commit on write can leave one of two writes at the same moment uncommitted. Run writes one at a time.
+- Git tidies a repository up after some commits (`git maintenance run --auto`), by default in the background, where
+  the lock would not cover it. Git 2.54.0 can then run several at once and lose commits; 2.55.0 fixes that. So Cairn
+  has git do it before the commit returns (`maintenance.autoDetach=false` and, for git before 2.47,
+  `gc.autoDetach=false`, on Cairn's own git commands only), and now and then a write takes some seconds longer. Git
+  run by hand on that version still needs the setting in the tracker's repository, or a newer git.
+- On a system where Go's standard library has no `flock` (such as Windows, Solaris and AIX) there is no lock: the last
+  of two writes to the same issue wins, and commit on write can leave one of two writes at the same moment
+  uncommitted. Run writes one at a time.
 
 ## Where Cairn finds its tracker
 1. `cairn -C <dir> <command> …` runs as if Cairn started in `<dir>`, which is read from the current folder when it is

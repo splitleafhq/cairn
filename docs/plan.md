@@ -389,8 +389,8 @@ them. The spec said "no lock and no queue" until that was seen in use; it was.
   lock (fixed in 2.55.0): on a copy of a real tracker, 70 writes in a row by one writer started about 50 repacks on top
   of each other and lost commits in 3 of 5 runs. `gc.auto=0` doesn't stop it in that version, and
   `maintenance.auto=false` would, but then nothing ever packs the objects that every write adds.
-- `internal/store/lock.go` holds it. Windows has none: the standard library has no file lock there, and a dependency
-  for it isn't worth one.
+- `internal/store/lock.go` holds it. A system where the standard library has no `flock` (such as Windows, Solaris and
+  AIX) has no lock, and a dependency for it isn't worth one.
 
 The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Lock`.
 

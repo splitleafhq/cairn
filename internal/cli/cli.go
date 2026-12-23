@@ -47,8 +47,9 @@
 // Write lock: writes to one tracker take turns. A write takes store.Lock before it reads the tracker and releases it
 // after its commit, so it never overwrites another write's change or meets another write in git. It waits its turn for
 // Env.LockWait, 30 seconds by default, and is then an "error" that says nothing was written. Commands that only read
-// take no lock, and what new and edit --title ask of the embeddings endpoint comes after the lock is released. On
-// Windows there is no lock: writes at the same moment run together.
+// take no lock, and what new and edit --title ask of the embeddings endpoint comes after the lock is released. On a
+// system where Go has no flock (such as Windows, Solaris and AIX) there is no lock: writes at the same moment run
+// together.
 //
 // Commit on write: when the config's commit is true, a write that succeeds commits what it changed, as it is on disk:
 // its issue's folder, issues/<id>, or for milestone new and milestone edit the milestone's file, milestones/<id>.md.
