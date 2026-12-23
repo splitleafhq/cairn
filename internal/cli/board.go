@@ -48,7 +48,7 @@ func runBoard(c *call) (output, error) {
 	if err := store.WriteFileAtomic(file, page, pagePerm); err != nil {
 		return output{}, err
 	}
-	return output{boardFileJSON{File: file, Issues: b.Total()}, "wrote " + file + "\n"}, nil
+	return output{boardFileJSON{File: file, Issues: b.Total()}, line("wrote %s", file)}, nil
 }
 
 // boardData is board's data: each column with its count, and its issues unless it is collapsed.
