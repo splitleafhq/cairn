@@ -115,7 +115,7 @@ func TestFormatQuoting(t *testing.T) {
 	}
 }
 
-// Parse splits a list at its commas and trims the items, so none of these would survive the round trip.
+// A list item can't be empty, hold a list character or a line break, or have outer space, which Parse would trim.
 func TestFormatRejectsBadListItems(t *testing.T) {
 	for _, item := range []string{"", "a,b", "a]", "[a", "a\nb", " a", "a ", " ", "\ta"} {
 		if _, err := Format([]Field{{Key: "t", List: []string{item}, IsList: true}}, nil); err == nil {

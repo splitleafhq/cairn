@@ -437,7 +437,8 @@ func TestVersionAndUnknown(t *testing.T) {
 	}
 }
 
-// The real binary passes no clock, randomness or environment: the defaults must work.
+// The real binary passes no clock and no randomness, and a caller can leave out the environment too: the defaults must
+// work.
 func TestNilEnvDefaults(t *testing.T) {
 	dir := t.TempDir()
 	var out, errOut bytes.Buffer
