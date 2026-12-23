@@ -38,17 +38,14 @@ func runBoard(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	if !filepath.IsAbs(file) {
-		// Not filepath.Join: it would drop a ".." that follows a link, as -C's reading of its folder does not.
-		file = c.env.Dir + string(filepath.Separator) + file
-	}
+	file = c.env.path(file)
 	if fi, err := os.Stat(file); err == nil && fi.IsDir() {
 		return output{}, fmt.Errorf("%s is a folder, not a file", file)
 	}
 	if err := store.WriteFileAtomic(file, page, pagePerm); err != nil {
 		return output{}, err
 	}
-	return output{boardFileJSON{File: file, Issues: b.Total()}, "wrote " + file + "\n"}, nil
+	return output{boardFileJSON{File: file, Issues: b.Total()}, line("wrote %s", file)}, nil
 }
 
 // boardData is board's data: each column with its count, and its issues unless it is collapsed.

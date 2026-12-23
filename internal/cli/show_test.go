@@ -47,6 +47,10 @@ func TestShowLimit(t *testing.T) {
 		if code != 0 || errOut != warningLine(c.warning) {
 			t.Errorf("%q: exit %d, stderr %q, want %q", args, code, errOut, warningLine(c.warning))
 		}
+		if env, _ := tr.envelope(args...); c.warning == "" && env["warnings"] != nil ||
+			c.warning != "" && !reflect.DeepEqual(env["warnings"], []any{c.warning}) {
+			t.Errorf("%q --json: warnings %v, want %q", args, env["warnings"], c.warning)
+		}
 		if !strings.HasPrefix(out, "id: "+id+"\n") || strings.Count(out, "\n--- c-") != len(c.want) {
 			t.Errorf("%q: want the issue and %d comments, got %q", args, len(c.want), out)
 		}
@@ -84,18 +88,23 @@ func TestShowLimitBranches(t *testing.T) {
 func TestShowOneComment(t *testing.T) {
 	tr, id, cs := commented(t, 2)
 	tr.retract(id, cs[0], "--reason", "wrong")
-	for _, commentID := range cs {
-		_, whole, _ := tr.run("show", id, "--retracted")
+	_, whole, _ := tr.run("show", id, "--retracted")
+	all := tr.comments(id, "--retracted")
+	parts := ""
+	for n, commentID := range cs {
 		code, out, errOut := tr.run("show", id, commentID)
-		if code != 0 || errOut != "" || !strings.HasPrefix(out, "--- "+commentID) || !strings.Contains(whole, "\n"+out) ||
-			strings.Count(out, "--- c-") != 1 {
-			t.Errorf("show %s: exit %d, %q, %q; want its part of %q", commentID, code, out, errOut, whole)
+		if code != 0 || errOut != "" || !strings.HasPrefix(out, "--- "+commentID) {
+			t.Errorf("show %s: exit %d, %q, %q", commentID, code, out, errOut)
 		}
+		parts += "\n" + out
 		_, data, _ := tr.json("show", id, commentID)
 		var got comment
-		if err := json.Unmarshal(data, &got); err != nil || got.ID != commentID || got.Body != "done\n" {
-			t.Errorf("show %s --json: %s, %v", commentID, data, err)
+		if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, all[n]) {
+			t.Errorf("show %s --json: %s, %v; want %+v", commentID, data, err, all[n])
 		}
+	}
+	if !strings.HasSuffix(whole, parts) {
+		t.Errorf("the comments one by one are %q, want the end of %q", parts, whole)
 	}
 	tr.wantError(4, "not_found", "show", id, "c-zzzz")
 	tr.wantError(4, "not_found", "show", id, "not a comment")

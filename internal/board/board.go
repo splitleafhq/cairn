@@ -63,20 +63,21 @@ func (b Board) Total() int {
 // Text is the board for a terminal. Each column has a header, "<status> (<count>)", with ", collapsed" after the
 // count for a collapsed one, and under it one line for each card of a column that is not collapsed: a tab, then the
 // id, time of the last update, tags (joined by ", ") and title, separated by tabs. The title is last, as in ls, so a
-// tab in a title shifts no other field. A blank line separates columns.
+// tab in a title shifts no other field. Every line is printed as model.OneLine gives it. A blank line separates columns.
 func (b Board) Text() string {
 	var text strings.Builder
+	line := func(format string, a ...any) { text.WriteString(model.OneLine(fmt.Sprintf(format, a...)) + "\n") }
 	for n, c := range b.Columns {
 		if n > 0 {
 			text.WriteString("\n")
 		}
 		if c.Collapsed {
-			fmt.Fprintf(&text, "%s (%d, collapsed)\n", c.Status, len(c.Issues))
+			line("%s (%d, collapsed)", c.Status, len(c.Issues))
 			continue
 		}
-		fmt.Fprintf(&text, "%s (%d)\n", c.Status, len(c.Issues))
+		line("%s (%d)", c.Status, len(c.Issues))
 		for _, i := range c.Issues {
-			fmt.Fprintf(&text, "\t%s\t%s\t%s\t%s\n", i.ID, model.FormatTime(i.Updated), strings.Join(i.Tags, ", "), i.Title)
+			line("\t%s\t%s\t%s\t%s", i.ID, model.FormatTime(i.Updated), strings.Join(i.Tags, ", "), i.Title)
 		}
 	}
 	return text.String()

@@ -27,5 +27,5 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "cairn:", err)
 		return cli.ExitError
 	}
-	return cli.Run(args, cli.Env{Version: version(), Dir: dir, Stdout: stdout, Stderr: stderr, Getenv: os.Getenv})
+	return cli.Run(args, cli.Env{Version: version(), Dir: dir, Stdin: os.Stdin, Stdout: stdout, Stderr: stderr, Getenv: os.Getenv})
 }

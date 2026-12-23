@@ -115,9 +115,9 @@ func (c *call) initOwnBranch() (output, error) {
 		return output{}, err
 	}
 	dir := filepath.Join(c.env.Dir, store.DirName)
-	text := "initialized " + dir + " on branch " + ownBranch + "\n"
+	text := line("initialized %s on branch %s", dir, ownBranch)
 	if attach {
-		text = "attached " + dir + " to " + originBranch + "\n"
+		text = line("attached %s to %s", dir, originBranch)
 	}
 	err = store.Place(c.env.Dir, func(temp string) error {
 		t := gitRepo{dir: filepath.Join(temp, store.DirName)}

@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,7 +28,7 @@ func runInit(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	return output{initJSON{Dir: s.Dir}, "initialized " + s.Dir + "\n"}, nil
+	return output{initJSON{Dir: s.Dir}, line("initialized %s", s.Dir)}, nil
 }
 
 func runNew(c *call) (output, error) {
@@ -41,6 +43,10 @@ func runNew(c *call) (output, error) {
 		c.warn(w)
 	}
 	actor, err := c.actor()
+	if err != nil {
+		return output{}, err
+	}
+	body, _, err := c.text()
 	if err != nil {
 		return output{}, err
 	}
@@ -92,7 +98,7 @@ func runNew(c *call) (output, error) {
 		Model:     c.value(flagModel),
 		Created:   now,
 		Updated:   now,
-		Body:      withNewline(c.value(flagBody)),
+		Body:      withNewline(body),
 	}
 	if err := s.SaveIssue(i); err != nil {
 		return output{}, err
@@ -107,6 +113,10 @@ func runEdit(c *call) (output, error) {
 	if _, err := c.actor(); err != nil {
 		return output{}, err
 	}
+	body, hasBody, err := c.text()
+	if err != nil {
+		return output{}, err
+	}
 	s, err := c.openStore()
 	if err != nil {
 		return output{}, err
@@ -119,7 +129,7 @@ func runEdit(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	if !c.anyGiven(flagTitle, flagBody, flagStatus, flagTag, flagMilestone, flagDue) {
+	if !hasBody && !c.anyGiven(flagTitle, flagStatus, flagTag, flagMilestone, flagDue) {
 		return output{}, usageError("edit requires at least one change")
 	}
 	retitled := false
@@ -136,7 +146,7 @@ func runEdit(c *call) (output, error) {
 		i.Title = title
 		retitled = true
 	}
-	if body, ok := c.given(flagBody); ok {
+	if hasBody {
 		i.Body = withNewline(body)
 	}
 	if status, ok := c.given(flagStatus); ok {
@@ -257,7 +267,7 @@ func showBranches(c *call, s *store.Store, issueID string, limit int) (output, e
 			text.WriteString("\n")
 		}
 		if v.branch != "" {
-			fmt.Fprintf(&text, "=== branch %s ===\n", v.branch)
+			text.WriteString(line("=== branch %s ===", v.branch))
 		}
 		text.WriteString(showText(v.issue, comments))
 	}
@@ -284,25 +294,25 @@ func (c *call) visible(comments []model.Comment, limit int, branch string) []mod
 // showText is the issue and its comments for a person to read.
 func showText(i model.Issue, comments []model.Comment) string {
 	var b strings.Builder
-	line := func(key, value string) { fmt.Fprintf(&b, "%s: %s\n", key, value) }
-	optLine := func(key, value string) {
+	field := func(key, value string) { b.WriteString(line("%s: %s", key, value)) }
+	optField := func(key, value string) {
 		if value != "" {
-			line(key, value)
+			field(key, value)
 		}
 	}
-	line("id", i.ID)
-	line("title", i.Title)
-	line("status", i.Status)
+	field("id", i.ID)
+	field("title", i.Title)
+	field("status", i.Status)
 	if len(i.Tags) > 0 {
-		line("tags", strings.Join(i.Tags, ", "))
+		field("tags", strings.Join(i.Tags, ", "))
 	}
-	optLine("milestone", i.Milestone)
-	optLine("due", i.Due)
-	optLine("by", i.By)
-	optLine("persona", i.Persona)
-	optLine("model", i.Model)
-	line("created", model.FormatTime(i.Created))
-	line("updated", model.FormatTime(i.Updated))
+	optField("milestone", i.Milestone)
+	optField("due", i.Due)
+	optField("by", i.By)
+	optField("persona", i.Persona)
+	optField("model", i.Model)
+	field("created", model.FormatTime(i.Created))
+	field("updated", model.FormatTime(i.Updated))
 	if i.Body != "" {
 		b.WriteString("\n" + i.Body)
 	}
@@ -315,10 +325,10 @@ func showText(i model.Issue, comments []model.Comment) string {
 // commentText is a comment for a person to read.
 func commentText(cm model.Comment) string {
 	var b strings.Builder
-	line := func(key, value string) { fmt.Fprintf(&b, "%s: %s\n", key, value) }
-	optLine := func(key, value string) {
+	field := func(key, value string) { b.WriteString(line("%s: %s", key, value)) }
+	optField := func(key, value string) {
 		if value != "" {
-			line(key, value)
+			field(key, value)
 		}
 	}
 	mark := ""
@@ -326,17 +336,17 @@ func commentText(cm model.Comment) string {
 		mark = " [retracted]"
 	}
 	fmt.Fprintf(&b, "--- %s%s ---\n", cm.ID, mark)
-	line("kind", cm.Kind)
-	line("by", cm.By)
-	optLine("persona", cm.Persona)
-	optLine("model", cm.Model)
-	line("at", model.FormatTime(cm.At))
-	optLine("source", cm.Source)
+	field("kind", cm.Kind)
+	field("by", cm.By)
+	optField("persona", cm.Persona)
+	optField("model", cm.Model)
+	field("at", model.FormatTime(cm.At))
+	optField("source", cm.Source)
 	if cm.Retracted() {
-		line("retracted_by", cm.RetractedBy)
-		line("retracted_at", model.FormatTime(cm.RetractedAt))
-		line("retracted_reason", cm.RetractedReason)
-		optLine("disproved_by", cm.DisprovedBy)
+		field("retracted_by", cm.RetractedBy)
+		field("retracted_at", model.FormatTime(cm.RetractedAt))
+		field("retracted_reason", cm.RetractedReason)
+		optField("disproved_by", cm.DisprovedBy)
 	}
 	if cm.Body != "" {
 		b.WriteString("\n" + cm.Body)
@@ -435,6 +445,28 @@ func checkClearableDate(d string) error {
 
 func blank(s string) bool {
 	return strings.TrimSpace(s) == ""
+}
+
+// text is the text that --body or --body-file gives, and whether either was given; both is a usage error. A write calls
+// it before openStore, so that one which waits for standard input does not hold the lock.
+func (c *call) text() (string, bool, error) {
+	body, hasBody := c.given(flagBody)
+	file, hasFile := c.given(flagBodyFile)
+	switch {
+	case hasBody && hasFile:
+		return "", false, usageError("give --body or --body-file, not both")
+	case !hasFile:
+		return body, hasBody, nil
+	case file == "":
+		return "", false, usageError("--body-file needs a file name")
+	case file != stdinName:
+		data, err := os.ReadFile(c.env.path(file))
+		return string(data), true, err
+	case c.env.Stdin == nil:
+		return "", true, nil
+	}
+	data, err := io.ReadAll(c.env.Stdin)
+	return string(data), true, err
 }
 
 // withNewline is a body as it is stored: a non-empty one ends in "\n".

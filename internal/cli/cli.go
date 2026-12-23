@@ -26,7 +26,9 @@
 // stdout. A command that succeeds with warnings still exits 0, and prints each warning in both modes as one line
 // "cairn: warning: <message>" on stderr. With --json, its envelope also has "warnings": [<message>, …], in the same
 // order, and without warnings it has no "warnings" key. A command that fails prints no warnings. JSON writes <, > and &
-// as they are, not as \u003c, \u003e and \u0026. ls and search also have "total" in their envelope, after "data", as
+// as they are, not as \u003c, \u003e and \u0026. Text output prints every line as model.OneLine
+// gives it, so a line break in a title, an id or a path starts no new line; bodies are printed as they are, and --json
+// gives every value whole. ls and search also have "total" in their envelope, after "data", as
 // --limit below says; no other command's envelope has it.
 //
 // Exit codes and error codes:
@@ -128,14 +130,16 @@
 //     Both forms of init make the tracker in a folder .cairn-tmp-init-<random> beside .cairn and move it to .cairn when
 //     it is whole; a .gitignore in it hides it from the code repository. When another init was faster, that is
 //     "exists", and the other's tracker stays as it is, ignored only when it is on its own branch.
-//   - new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with the
-//     config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
+//   - new "title" [--body text | --body-file <file>] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with
+//     the config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
 //     The title must not be blank, and the title rule applies, as "Title rule" above says. A non-empty body that
-//     does not end in "\n" gets one. Repeated tags are kept once.
+//     does not end in "\n" gets one. --body-file gives the body as the file holds it, after Env.Dir when the file is
+//     relative; "-" is Env.Stdin. It is read before the write lock is taken. A file that can't be read is an "error",
+//     and --body with --body-file is a usage error. Repeated tags are kept once.
 //     A config with no statuses is an "error". Then it warns of the nearest existing issues, as "Similar issues"
 //     above says. Text: the id and "\n". Data: the issue.
-//   - edit <id> [--title t] [--body text] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]: changes
-//     only what is given, and at least one change is required. A --title that changes the issue's title is checked
+//   - edit <id> [--title t] [--body text | --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m]
+//     [--due d]: changes only what is given, and at least one change is required. --body-file is as in new. A --title that changes the issue's title is checked
 //     by the title rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag
 //     (no duplicates), "-t" removes
 //     it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An empty
@@ -171,8 +175,9 @@
 //     prints it, a branch version after a line "=== branch <name> ===", with a blank line before every version but the
 //     first. Data: a list of show's data, each with "branch" ("" for the checkout), a list even when there is one
 //     version.
-//   - comment <id> --kind evidence|decision|result [--source s] "text": adds a comment with a new id, by, persona and
-//     model from the actor flags, and at set to Env.Now as in new. The text must not be blank, and gets a trailing
+//   - comment <id> --kind evidence|decision|result [--source s] ("text" | --body-file <file>): adds a comment with a new
+//     id, by, persona and model from the actor flags, and at set to Env.Now as in new. The text comes as an argument
+//     or with --body-file, as in new; both or neither is a usage error. It must not be blank, and gets a trailing
 //     "\n" as a body does. evidence needs a --source that is not blank; any other kind, github included, is a usage
 //     error. A comment never changes issue.md. When the text's words.Overlap with a retracted comment on the same
 //     issue reaches the config's retracted_match, the comment is still added, with one warning per such comment in
@@ -266,6 +271,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/splitleafhq/cairn/internal/model"
 	"github.com/splitleafhq/cairn/internal/store"
 )
 
@@ -274,6 +280,7 @@ import (
 type Env struct {
 	Version  string
 	Dir      string
+	Stdin    io.Reader // what "--body-file -" reads; nil is empty
 	Stdout   io.Writer
 	Stderr   io.Writer
 	Getenv   func(string) string
@@ -285,6 +292,14 @@ type Env struct {
 // defaultLockWait is far longer than a queue of writers takes, and short enough that an agent learns of a stuck one
 // before its own command is stopped.
 const defaultLockWait = 30 * time.Second
+
+// path is p after Env.Dir when it is relative. It is not filepath.Join, which would drop a ".." that follows a link.
+func (e Env) path(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return e.Dir + string(filepath.Separator) + p
+}
 
 // stamp is the time a write records: Env.Now, or time.Now when it is nil, in UTC and truncated to the millisecond.
 func (e Env) stamp() time.Time {
@@ -314,6 +329,7 @@ const (
 	flagModel       = "model"
 	flagTitle       = "title"
 	flagBody        = "body"
+	flagBodyFile    = "body-file"
 	flagStatus      = "status"
 	flagTag         = "tag"
 	flagMilestone   = "milestone"
@@ -335,6 +351,7 @@ const (
 const (
 	flagPrefix = "--"
 	endOfFlags = "--"
+	stdinName  = "-" // as --body-file's file, standard input
 )
 
 // switches are the flags that take no value. Every other flag takes one.
@@ -369,9 +386,9 @@ const (
 var commands = map[string]command{
 	"version": {argsErr: "version takes no arguments", run: runVersion},
 	"init":    {flags: []string{flagOwnBranch}, argsErr: "init takes no arguments", run: runInit},
-	"new": {flags: []string{flagBody, flagTag, flagMilestone, flagDue}, writes: true,
+	"new": {flags: []string{flagBody, flagBodyFile, flagTag, flagMilestone, flagDue}, writes: true,
 		args: 1, argsErr: "new requires exactly one title argument", run: runNew},
-	"edit": {flags: []string{flagTitle, flagBody, flagStatus, flagTag, flagMilestone, flagDue}, writes: true,
+	"edit": {flags: []string{flagTitle, flagBody, flagBodyFile, flagStatus, flagTag, flagMilestone, flagDue}, writes: true,
 		args: 1, argsErr: "edit requires exactly one issue id", run: runEdit},
 	"rm": {writes: true, args: 1, argsErr: "rm requires exactly one issue id", run: runRm},
 	"show": {flags: []string{flagRetracted, flagBranches, flagLimit},
@@ -379,8 +396,8 @@ var commands = map[string]command{
 	"ls": {flags: []string{flagStatus, flagClosed, flagArchived, flagOwed, flagTag, flagMilestone, flagDueBefore,
 		flagBranches, flagLimit, flagAll},
 		argsErr: "ls takes no positional arguments", run: runLs},
-	"comment": {flags: []string{flagKind, flagSource}, writes: true,
-		args: 2, argsErr: "comment requires exactly one issue id and one text", run: runComment},
+	"comment": {flags: []string{flagKind, flagSource, flagBodyFile}, writes: true,
+		args: oneOrMore, argsErr: commentArgs, run: runComment},
 	"retract": {flags: []string{flagReason, flagDisprovedBy}, writes: true,
 		args: 2, argsErr: "retract requires exactly one issue id and one comment id", run: runRetract},
 	"purge": {writes: true,
@@ -453,11 +470,7 @@ func (c *call) chdir(args []string) ([]string, error) {
 	if len(args) < 2 || strings.HasPrefix(args[1], flagPrefix) {
 		return nil, usageError(dirFlag + " needs a folder")
 	}
-	dir := args[1]
-	if !filepath.IsAbs(dir) {
-		dir = c.env.Dir + string(filepath.Separator) + dir
-	}
-	dir, err := filepath.EvalSymlinks(dir)
+	dir, err := filepath.EvalSymlinks(c.env.path(args[1]))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", dirFlag, err)
 	}
@@ -481,7 +494,7 @@ const (
 )
 
 // openStore opens the tracker a command uses, as findStore finds it, and for a write takes its write lock, which exec
-// releases. A write calls it before it reads anything.
+// releases. A write calls it before it reads anything of the tracker's.
 func (c *call) openStore() (*store.Store, error) {
 	s, err := c.findStore()
 	if err != nil || !c.writes {
@@ -706,9 +719,9 @@ func (c *call) actor() (string, error) {
 	return as, nil
 }
 
-// warn adds a warning, which Run prints when the command succeeds.
+// warn adds a warning, which Run prints when the command succeeds, as one line.
 func (c *call) warn(msg string) {
-	c.warnings = append(c.warnings, msg)
+	c.warnings = append(c.warnings, model.OneLine(msg))
 }
 
 // print writes out to stdout: its data in the success envelope with --json, else its text.
@@ -718,6 +731,11 @@ func (c *call) print(out output, jsonOn bool) error {
 	}
 	_, err := io.WriteString(c.env.Stdout, out.text)
 	return err
+}
+
+// line is one line of text output, as model.OneLine gives it, so that no value in it starts a line of its own.
+func line(format string, a ...any) string {
+	return model.OneLine(fmt.Sprintf(format, a...)) + "\n"
 }
 
 // writeJSON writes v to w as one line of JSON, with <, > and & as they are.
@@ -730,11 +748,12 @@ func writeJSON(w io.Writer, v any) error {
 // fail reports err as the package doc describes and returns its exit code.
 func (c *call) fail(err error, jsonOn bool) int {
 	f := failureOf(err)
+	msg := model.OneLine(f.msg)
 	if jsonOn {
 		// Stdout has already failed if this does; the message still goes to stderr.
-		_ = writeJSON(c.env.Stdout, failureJSON{Error: errorJSON{Code: f.code, Message: f.msg}})
+		_ = writeJSON(c.env.Stdout, failureJSON{Error: errorJSON{Code: f.code, Message: msg}})
 	}
-	fmt.Fprintln(c.env.Stderr, messagePrefix+f.msg)
+	fmt.Fprintln(c.env.Stderr, messagePrefix+msg)
 	return f.exit
 }
 
