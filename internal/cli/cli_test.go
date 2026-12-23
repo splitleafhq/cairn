@@ -227,6 +227,8 @@ func TestNewUsageErrors(t *testing.T) {
 		{"new", "a", "--due", "2026-13-01"},
 		{"new", "a", "--due", "tomorrow"},
 		{"new", "a", "--tag", "has space"},
+		{"new", "a", "--tag", "two\nlines"},
+		{"new", "a", "--tag", "tab\t"},
 		{"new", "a", "--tag", "a,b"},
 		{"new", "a", "--tag", "colour:blue"},
 		{"new", "a", "--tag", ""},
