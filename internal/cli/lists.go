@@ -223,7 +223,7 @@ const (
 	k1          = 1.2  // how fast a term said again stops adding to the score
 	b           = 0.75 // how much a long text counts against an issue
 	titleWeight = 2
-	scoreUnit   = 1e6 // scores are whole millionths, so equal ones stay equal in whatever order they add up
+	scoreUnit   = 1e6 // scores are whole millionths, so equal ones stay equal however they add up
 )
 
 func newSearchDoc(i model.Issue, comments []model.Comment, terms []string) searchDoc {
@@ -258,12 +258,19 @@ func rank(docs []searchDoc, terms int) []searchDoc {
 	}
 	hits := slices.DeleteFunc(docs, func(d searchDoc) bool { return d.matches == 0 })
 	for h, d := range hits {
+		parts := make([]float64, terms)
 		norm := k1 * (1 - b + b*float64(d.length)*float64(searched)/float64(length))
 		for t, n := range d.counts {
 			with := float64(docsWith[t])
 			rarity := math.Log(1 + (float64(searched)-with+0.5)/(with+0.5))
-			hits[h].score += int(math.Round(scoreUnit * rarity * float64(n) * (k1 + 1) / (float64(n) + norm)))
+			parts[t] = rarity * float64(n) * (k1 + 1) / (float64(n) + norm)
 		}
+		slices.Sort(parts) // so the same parts always add up to the same sum
+		sum := 0.0
+		for _, p := range parts {
+			sum += p
+		}
+		hits[h].score = int(math.Round(sum * scoreUnit))
 	}
 	slices.SortFunc(hits, func(a, b searchDoc) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), store.CompareIssues(b.issue, a.issue))

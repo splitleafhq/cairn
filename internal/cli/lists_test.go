@@ -175,6 +175,8 @@ func TestSearchBestFirst(t *testing.T) {
 			{"three", "page"}, {"four", "page"}, {"five", "page"}}, []int{0, 1, 4, 3, 2}},
 		// Each of the next cases comes out in another order with one of BM25's constants or its rarity changed.
 		{"a title alone above a title and a body", "portal", []filed{{"portal", ""}, {"portal", "portal"}}, []int{0, 1}},
+		{"a word twice in a title counts twice each time", "portal", []filed{
+			{"portal portal", "is slow"}, {"two", "portal portal portal"}}, []int{0, 1}},
 		{"a title counts twice, not more", "portal", []filed{
 			{"portal", "the is slow"}, {"two", "portal portal"}}, []int{1, 0}},
 		{"two words once above one word twice", "portal page", []filed{
@@ -185,6 +187,11 @@ func TestSearchBestFirst(t *testing.T) {
 			{"one", "portal"}, {"two", "portal portal is slow"}, {"!!!", ""}}, []int{0, 1}},
 		{"the newest of equals that say equally rare words as often, but not the same ones", "alpha beta gamma", []filed{
 			{"one", "alpha beta gamma gamma gamma"}, {"two", "alpha beta beta beta gamma"}}, []int{1, 0}},
+		{"a longer text that says more above a shorter one", "alpha beta", []filed{
+			{"alpha", "alpha beta beta other"}, {"beta", "alpha beta"}}, []int{0, 1}},
+		{"the newest of equals that are not alike", "alpha beta", []filed{
+			{"one", "alpha beta beta beta two three"}, {"two", "alpha beta"},
+			{"three", strings.Repeat("other ", 12)}, {"four", strings.Repeat("other ", 12)}}, []int{1, 0}},
 		{"a match above a long issue with one of the words", "phone view of jobs", []filed{
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
