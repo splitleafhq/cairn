@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/splitleafhq/cairn/internal/model"
@@ -103,21 +104,21 @@ func runLs(c *call) (output, error) {
 			byDue && (i.Due == "" || i.Due >= dueBefore)
 	})
 	if c.switches[flagOwed] {
-		kept := rows[:0]
+		// A branch version carries its comments; the checkout's are read only for the rows the other filters kept.
+		// The checkout's rows come first.
+		var issueIDs []string
 		for _, v := range rows {
-			// A branch version carries its comments; the checkout's are read one issue at a time, and only for the
-			// rows the other filters kept.
-			comments := v.comments
 			if v.branch == "" {
-				comments, err = s.LoadComments(v.issue.ID)
-				if errors.Is(err, store.ErrNotFound) {
-					continue // another process removed the issue since it was listed
-				}
-				if err != nil {
-					return output{}, err
-				}
+				issueIDs = append(issueIDs, v.issue.ID)
 			}
-			if owed(comments) {
+		}
+		isOwed := make([]bool, len(rows))
+		if err := s.EachComments(issueIDs, func(n int, comments []model.Comment) { isOwed[n] = owed(comments) }); err != nil {
+			return output{}, err
+		}
+		kept := rows[:0]
+		for n, v := range rows {
+			if isOwed[n] || v.branch != "" && owed(v.comments) {
 				kept = append(kept, v)
 			}
 		}
@@ -186,25 +187,27 @@ func runSearch(c *call) (output, error) {
 		return output{}, err
 	}
 	archived := c.switches[flagArchived]
+	issues = slices.DeleteFunc(issues, func(i model.Issue) bool { return hidden(cfg, i.Status, true, archived) })
+	issueIDs := make([]string, len(issues))
+	for n, i := range issues {
+		issueIDs[n] = i.ID
+	}
+	var searched atomic.Int64
+	found := make([][]string, len(issues)) // the query's words found in each issue
+	err = s.EachComments(issueIDs, func(n int, comments []model.Comment) {
+		searched.Add(1)
+		found[n] = words.Common(query, searchText(issues[n], comments))
+	})
+	if err != nil {
+		return output{}, err
+	}
 	var hits []searchHit
-	searched := 0
-	for _, i := range issues {
-		if hidden(cfg, i.Status, true, archived) {
-			continue
-		}
-		comments, err := s.LoadComments(i.ID)
-		if errors.Is(err, store.ErrNotFound) {
-			continue // another process removed the issue since it was listed
-		}
-		if err != nil {
-			return output{}, err
-		}
-		searched++
-		if found := words.Common(query, searchText(i, comments)); len(found) > 0 {
-			hits = append(hits, searchHit{issue: i, words: found})
+	for n, i := range issues {
+		if len(found[n]) > 0 {
+			hits = append(hits, searchHit{issue: i, words: found[n]})
 		}
 	}
-	rankHits(hits, searched)
+	rankHits(hits, int(searched.Load()))
 	hits = keep(c, hits, limit, false)
 	data := make([]searchJSON, len(hits))
 	var text strings.Builder

@@ -22,6 +22,7 @@ func Split(s string) []string {
 }
 
 // Common returns the distinct words that a and b both have, in the order b has them, with words as Split gives them.
+// They are a's strings, so keeping them doesn't keep b in memory, which can be all the text of an issue.
 func Common(a, b string) []string {
 	return common(Split(a), Split(b))
 }
@@ -39,16 +40,16 @@ func Overlap(a, b string) float64 {
 	return float64(both) / float64(either)
 }
 
-// common is the words in both a and b, which each hold distinct words, in b's order.
+// common is the words in both a and b, which each hold distinct words, in b's order and as a's strings.
 func common(a, b []string) []string {
-	inA := make(map[string]bool, len(a))
+	inA := make(map[string]string, len(a))
 	for _, w := range a {
-		inA[w] = true
+		inA[w] = w
 	}
 	var both []string
 	for _, w := range b {
-		if inA[w] {
-			both = append(both, w)
+		if fromA, ok := inA[w]; ok {
+			both = append(both, fromA)
 		}
 	}
 	return both
