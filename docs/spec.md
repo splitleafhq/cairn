@@ -297,6 +297,11 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   `git clone --single-branch --branch cairn`. Otherwise it makes one, with commit on write on, the code's `origin` as
   its remote, and one commit of its files. It never pushes: `git -C .cairn push` shares the writes, and
   `git -C .cairn pull` brings in other people's.
+- A clone that follows one branch has no `origin/cairn` even when the remote has it, so before it makes a tracker it
+  asks the remote. When the branch is there, it stops and names the command that fetches it; when the remote does not
+  answer, it warns and goes on.
+- The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, so its
+  commits have the same author.
 - `cairn init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn`
   holds one (it names the command that attaches it), and not where a tracker on its own branch already serves the
   folder.

@@ -90,17 +90,21 @@
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
-//     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and an
-//     origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. Then it
-//     adds the line "/.cairn" to the repository's info/exclude, unless a line already says it. When origin/cairn holds
-//     a tracker, it attaches it, git clone --single-branch --branch cairn <origin's URL> .cairn, and its text is
-//     "attached <the .cairn path> to origin/cairn\n". Otherwise it makes it: init's files with commit: true in
-//     config.yml, git init on the branch cairn, with origin's URL as the remote origin and origin/cairn as the
+//     those two checks, Env.Dir must be the top folder of a main checkout, not a subfolder or a linked worktree, and
+//     an origin/cairn, when there is one, must hold a tracker; anything else is an "error", and changes nothing. When
+//     there is an origin but no origin/cairn, as in a clone of one branch, it asks origin (git ls-remote): when origin
+//     has a branch cairn, it is "exists", changes nothing, and its message names the git fetch that brings the branch;
+//     when origin does not answer, it warns "not checked whether origin has a branch cairn: <the error>" and goes on.
+//     Then it adds the line "/.cairn" to the repository's info/exclude, unless a line already says it. When
+//     origin/cairn holds a tracker, it attaches it, git clone --single-branch --branch cairn <origin's URL> .cairn,
+//     and its text is "attached <the .cairn path> to origin/cairn\n". Otherwise it makes it: init's files with commit:
+//     true in config.yml, git init on the branch cairn, with origin's URL as the remote origin and origin/cairn as the
 //     branch's upstream when the code repository has an origin, and one commit of every file, "chore(cairn): init".
-//     When a step before that commit fails, it removes .cairn and is an "error", so init can run again; the exclude
-//     line stays. When that commit fails, the tracker stands, uncommitted, with the warning "not committed: <the error>". Its
-//     text is then "initialized <the .cairn path> on branch cairn\n". Data either way: {"dir": the .cairn path,
-//     "branch": "cairn"}. It never pushes.
+//     Either way the user.name and user.email that the code repository's own config sets are set in the tracker's too,
+//     so commits in both have one author. When a step before that commit fails, it removes .cairn and is an "error",
+//     so init can run again; the exclude line stays. When that commit fails, the tracker stands, uncommitted, with the
+//     warning "not committed: <the error>". Its text is then "initialized <the .cairn path> on branch cairn\n". Data
+//     either way: {"dir": the .cairn path, "branch": "cairn"}. It never pushes.
 //   - new "title" [--body text] [--tag t]... [--milestone m] [--due YYYY-MM-DD]: adds an issue with the
 //     config's first status, created and updated set to Env.Now in UTC truncated to the millisecond, and a new id.
 //     The title must not be blank. A non-empty body that does not end in "\n" gets one. Repeated tags are kept once.

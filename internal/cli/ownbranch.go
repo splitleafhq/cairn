@@ -20,7 +20,13 @@ const (
 	excludeLine  = "/" + store.DirName // the code repository's ignore line for the tracker's folder
 	excludePath  = "info/exclude"      // where the code repository keeps ignore lines it does not commit
 	initMessage  = commitPrefix + "init"
+
+	// fetchOrigin brings origin/cairn into a clone that follows other branches only.
+	fetchOrigin = "git fetch " + originName + " " + ownBranch + ":" + originRef
 )
+
+// identityKeys are the settings that name the author of a commit.
+var identityKeys = []string{"user.name", "user.email"}
 
 // The modes of the exclude file and its folder when init makes them.
 const (
@@ -78,12 +84,19 @@ func (c *call) initOwnBranch() (output, error) {
 		return output{}, fmt.Errorf("init --%s runs in the main checkout, not in a linked worktree", flagOwnBranch)
 	}
 	attach := g.holdsTracker()
-	if _, err := g.run("rev-parse", "-q", "--verify", originRef); err == nil && !attach {
+	_, err = g.run("rev-parse", "-q", "--verify", originRef)
+	fetched := err == nil
+	if fetched && !attach {
 		return output{}, fmt.Errorf("%s is not a tracker: it has no %s at its top", originBranch, store.ConfigFile)
 	}
 	url := ""
 	if out, err := g.run("remote", "get-url", originName); err == nil {
 		url = strings.TrimSuffix(string(out), "\n")
+	}
+	if url != "" && !fetched {
+		if err := c.refuseUnfetched(g); err != nil {
+			return output{}, err
+		}
 	}
 	if !filepath.IsAbs(exclude) {
 		exclude = filepath.Join(c.env.Dir, exclude)
@@ -96,6 +109,9 @@ func (c *call) initOwnBranch() (output, error) {
 		if _, err := g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, dir); err != nil {
 			return output{}, err
 		}
+		if err := g.copyIdentity(gitRepo{dir: dir}); err != nil {
+			return output{}, errors.Join(err, os.RemoveAll(dir))
+		}
 		return output{initJSON{Dir: dir, Branch: ownBranch}, "attached " + dir + " to " + originBranch + "\n"}, nil
 	}
 	s, err := store.Init(c.env.Dir)
@@ -103,10 +119,14 @@ func (c *call) initOwnBranch() (output, error) {
 		return output{}, err
 	}
 	// A tracker left half made would block the next init, so a failed setup removes it.
-	if err := setUpOwnBranch(s, url); err != nil {
+	t := gitRepo{dir: s.Dir}
+	err = setUpOwnBranch(s, url)
+	if err == nil {
+		err = g.copyIdentity(t)
+	}
+	if err != nil {
 		return output{}, errors.Join(err, os.RemoveAll(s.Dir))
 	}
-	t := gitRepo{dir: s.Dir}
 	_, err = t.run("add", "-A")
 	if err == nil {
 		_, err = t.run("commit", "-q", "-m", initMessage)
@@ -115,6 +135,35 @@ func (c *call) initOwnBranch() (output, error) {
 		c.warn(notCommittedPrefix + err.Error())
 	}
 	return output{initJSON{Dir: s.Dir, Branch: ownBranch}, "initialized " + s.Dir + " on branch " + ownBranch + "\n"}, nil
+}
+
+// refuseUnfetched is "exists" when origin has the branch cairn, which g has no copy of: a tracker made here would be a
+// second one, and could not be pushed over the first. When origin does not answer, it warns and lets init go on.
+func (c *call) refuseUnfetched(g gitRepo) error {
+	out, err := g.run("ls-remote", originName, headsPrefix+ownBranch)
+	if err != nil {
+		c.warn(fmt.Sprintf("not checked whether %s has a branch %s: %v", originName, ownBranch, err))
+		return nil
+	}
+	if len(out) > 0 {
+		return existsError(fmt.Sprintf("%s has a branch %s that this clone has not fetched: run %s, then cairn init --%s",
+			originName, ownBranch, fetchOrigin, flagOwnBranch))
+	}
+	return nil
+}
+
+// copyIdentity gives the repository to the author that g's own config sets, so commits in both are by the same one.
+func (g gitRepo) copyIdentity(to gitRepo) error {
+	for _, key := range identityKeys {
+		out, err := g.run("config", "--local", "--get", key)
+		if err != nil {
+			continue // not set there, so git's global config serves both
+		}
+		if _, err := to.run("config", key, strings.TrimSuffix(string(out), "\n")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // setUpOwnBranch turns commit on write on in s and makes s's folder a git repository on ownBranch, with url, when it
