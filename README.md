@@ -4,8 +4,8 @@ An issue tracker for coding agents first and people second. Issues are markdown 
 your repository, committed with your code. One `cairn` command, installed once per machine, reads and writes them,
 and every command can answer in JSON.
 
-Status: early alpha. `cairn help` lists the commands that are built. See [docs/plan.md](docs/plan.md) for what comes
-next.
+Status: early alpha. `cairn help` lists the commands that are built, and
+[docs/plan.md](docs/plan.md#later-in-this-order) says what comes next.
 
 ## Install
 
@@ -23,27 +23,31 @@ your `PATH`, or `cairn version` says "command not found".
 
 ```sh
 cd your-repo
-cairn init
+cairn init                  # or cairn init --own-branch: read below before you choose
 export CAIRN_ACTOR=alice    # or pass --as alice to each write
 cairn new "Export drops the last row" --tag area:export    # prints the new id, such as 7f3k
 cairn ls
 cairn comment 7f3k --kind evidence --source parser.go:42 "Rows are copied twice"
+cairn comment 7f3k --kind result "Fixed in 4e1d2ab, with a test"
 cairn edit 7f3k --status done
 cairn search export row
 ```
 
-Commit `.cairn/` with your code, or keep it out of your code's history on a branch of its own:
+After a plain `cairn init`, commit `.cairn/` with your code. To keep it out of your code's history, put it on a branch
+of its own instead. A folder that has a `.cairn/` already is refused, so this takes the place of the plain `init`:
 
 ```sh
-cairn init --own-branch    # in the main checkout's top folder; attaches origin/cairn when it holds a tracker
-git -C .cairn push         # shares the writes; git -C .cairn pull brings in other people's
+cairn init --own-branch        # in the main checkout's top folder; attaches origin/cairn when it holds a tracker
+git -C .cairn push             # shares your writes
+git -C .cairn pull --rebase    # brings in other people's, and goes first when they pushed before you
 ```
 
 Every worktree of the repository then uses that one tracker. See "A branch of its own" in
 [docs/spec.md](docs/spec.md).
 
-An agent working in a folder with no tracker of its own can use one tracker for the whole machine. Name its folder
-once, in `~/.config/cairn/config.yml` (or `$XDG_CONFIG_HOME/cairn/config.yml`):
+An agent working in a folder with no tracker of its own can use one tracker for the whole machine. Run `cairn init` in
+the folder that is to hold it, and name that folder once, in `~/.config/cairn/config.yml` (or
+`$XDG_CONFIG_HOME/cairn/config.yml`):
 
 ```
 ---
