@@ -342,16 +342,25 @@ func ReadIssue(issueID string, f Folder) (model.Issue, []model.Comment, error) {
 	return issue, comments, nil
 }
 
-// SaveIssue writes issues/<i.ID>/issue.md, making the folder when needed. It leaves comment files alone.
+// SaveIssue writes issues/<i.ID>/issue.md, making the folder when needed. It leaves comment files alone. When it fails,
+// a folder it made is gone again.
 func (s *Store) SaveIssue(i model.Issue) error {
 	if !id.Valid(i.ID) {
 		return fmt.Errorf("store: bad issue id %q", i.ID)
 	}
 	dir := s.issueDir(i.ID)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dir), dirPerm); err != nil {
 		return err
 	}
-	return writeDoc(filepath.Join(dir, issueFile), i.Fields(), i.Body)
+	made := os.Mkdir(dir, dirPerm)
+	if made != nil && !errors.Is(made, fs.ErrExist) {
+		return made
+	}
+	err := writeDoc(filepath.Join(dir, issueFile), i.Fields(), i.Body)
+	if err != nil && made == nil {
+		os.Remove(dir) // the folder just made, still empty; one that was there before stays
+	}
+	return err
 }
 
 // SaveComment writes issues/<issueID>/<c.ID>.md. It returns ErrNotFound when the issue does not exist.

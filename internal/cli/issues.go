@@ -291,7 +291,7 @@ func showText(i model.Issue, comments []model.Comment) string {
 // Tag syntax: tagForbidden are the characters no tag may hold, tagGroupSep ends a tag's group, and an edit's
 // --tag adds a tag (with or without tagAdd) or removes it (tagRemove).
 const (
-	tagForbidden = " ,[]"
+	tagForbidden = " \n,[]"
 	tagGroupSep  = ":"
 	tagAdd       = "+"
 	tagRemove    = "-"
@@ -319,7 +319,7 @@ func checkTag(t string, cfg model.Config) error {
 	if t == "" {
 		return usageError("tag must not be empty")
 	}
-	if strings.ContainsAny(t, tagForbidden) {
+	if strings.ContainsAny(t, tagForbidden) || strings.TrimSpace(t) != t {
 		return usageError(fmt.Sprintf("tag %q contains an invalid character", t))
 	}
 	if group, _, ok := strings.Cut(t, tagGroupSep); ok && !slices.Contains(cfg.TagGroups, group) {
