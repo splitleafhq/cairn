@@ -18,5 +18,5 @@ if ! out=$(go fix -diff ./... 2>&1) || [ -n "$out" ]; then
 fi
 go vet ./... || fail=1
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks all ./... || fail=1
-go test ./... || fail=1
+go test -timeout 8m ./... || fail=1 # less than the CI job's 10 minutes, so a test that hangs is named
 exit $fail

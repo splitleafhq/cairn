@@ -75,7 +75,11 @@ This repo tracks issues with Cairn. Run `cairn help` before using it, and set `C
 status, whatever it is. `ls --owed` lists the issues whose latest decision has no result after it: work that was
 approved and not yet done. `search` leaves archived issues out unless given `--archived`. `ls` and `search` print at
 most 30 rows, with a warning when they leave some out: narrow with a filter or a better query, or pass `--limit N` or
-`--all`. [docs/spec.md](docs/spec.md) has the rest.
+`--all`. `show <id> --limit N` prints an issue with only its newest N comments.
+
+Give `new`, `edit` and `comment` a text with quotes, backticks or a `$` by `--body-file <file>`, or `-` for standard
+input: inside a quoted argument the shell can change it. A tracker can also ask for issues in one form and for short
+texts: see "Writing rules" in [docs/spec.md](docs/spec.md), which has the rest too.
 
 ## For people
 

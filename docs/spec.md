@@ -442,7 +442,7 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
   branch of its own, that is the tracker's own repository, not the code's.
 - A commit is tried once. When it fails (no git, no repository, git's own lock, a hook), the write stands and
   the command succeeds with a warning, unless another writer has already committed the change. The next write to the
-  same issue commits what was left.
+  same issue commits what was left, except a file that git ignores.
 - It commits on the branch checked out, so it suits a tracker kept in a repository of its own, or on a branch of its
   own, where it is on. In a repository that works through pull requests, with the tracker in the tree, leave it off.
 

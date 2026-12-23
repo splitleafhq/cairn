@@ -404,8 +404,9 @@ func TestCommitIgnoredFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return // a file name can't have a "*" there
 	}
-	// The name of an ignored milestone is taken as it is, and does not match another file that git has.
+	// The name of an ignored milestone is taken as it is, and does not match another file, changed and not committed.
 	tr.write("milestone", "new", "v1", "One")
+	appendTo(t, filepath.Join(tr.dir, ".cairn", "milestones", "v1.md"), "A change.\n")
 	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "v*.md\n")
 	if _, _, errOut := tr.run("milestone", "new", "v*", "Any"); !strings.Contains(errOut, "not committed: ") {
 		t.Errorf("an ignored milestone: stderr %q, want a warning that it is not committed", errOut)
