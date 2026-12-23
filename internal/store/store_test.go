@@ -83,14 +83,19 @@ func TestInit(t *testing.T) {
 func TestInitAppearsWhole(t *testing.T) {
 	for range 20 {
 		dir := t.TempDir()
-		done := make(chan error, 1)
+		done := make(chan error, 1) // holds the result when nobody reads it
 		go func() {
 			_, err := Init(dir)
 			done <- err
 		}()
-		for {
-			if _, err := os.Lstat(filepath.Join(dir, DirName)); err == nil {
-				break
+		var err error
+		for waiting := true; waiting; {
+			select {
+			case err = <-done:
+				waiting = false
+			default:
+				_, missing := os.Lstat(filepath.Join(dir, DirName))
+				waiting = missing != nil
 			}
 		}
 		for _, name := range []string{ConfigFile, ignoreFile, IssuesDir, milestonesDir} {
@@ -98,7 +103,7 @@ func TestInitAppearsWhole(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		if err := <-done; err != nil {
+		if err != nil {
 			t.Error(err)
 		}
 		if t.Failed() {

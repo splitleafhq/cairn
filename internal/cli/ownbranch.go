@@ -73,8 +73,8 @@ func (g gitRepo) holdsTracker() bool {
 	return err == nil
 }
 
-// initOwnBranch runs init --own-branch, as the package doc describes: every check first, then the clone or the new
-// repository, made aside and moved into place, then the exclude line.
+// initOwnBranch runs init --own-branch, as the package doc describes: every check first, then the exclude line, then
+// the clone or the new repository.
 func (c *call) initOwnBranch() (output, error) {
 	g := gitRepo{dir: c.env.Dir}
 	out, err := g.run("rev-parse", "--show-prefix", "--git-dir", "--git-common-dir", "--git-path", excludePath)
@@ -110,7 +110,8 @@ func (c *call) initOwnBranch() (output, error) {
 	if !filepath.IsAbs(exclude) {
 		exclude = filepath.Join(c.env.Dir, exclude)
 	}
-	if err := addExclude(exclude, "/"+store.InitTemp+"*"); err != nil {
+	added, err := addExclude(exclude)
+	if err != nil {
 		return output{}, err
 	}
 	dir := filepath.Join(c.env.Dir, store.DirName)
@@ -142,12 +143,11 @@ func (c *call) initOwnBranch() (output, error) {
 		return nil
 	})
 	if err != nil {
+		// A plain tracker, one that another init made meanwhile or one made later, must not be ignored.
+		if s := (&store.Store{Dir: dir}); added && !s.OwnBranch() {
+			err = errors.Join(err, dropExclude(exclude))
+		}
 		return output{}, err
-	}
-	// Only now is .cairn this tracker: a plain one that another init made meanwhile must not be ignored.
-	if err := addExclude(exclude, excludeLine); err != nil {
-		c.warn(fmt.Sprintf("the code repository does not ignore the tracker: add the line %s to %s: %v",
-			excludeLine, exclude, err))
 	}
 	return output{initJSON{Dir: dir, Branch: ownBranch}, text}, nil
 }
@@ -235,30 +235,36 @@ func setUpOwnBranch(dir, url string) error {
 	return nil
 }
 
-// addExclude adds the line add to the exclude file at path, making the file and its folder when they are missing,
-// unless a line already says it.
-func addExclude(path, add string) error {
+// addExclude adds excludeLine to the exclude file at path, making the file and its folder when they are missing, and
+// reports whether it did: not when a line already says it.
+func addExclude(path string) (bool, error) {
 	text, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return false, err
 	}
 	for line := range strings.SplitSeq(string(text), "\n") {
-		if strings.TrimSpace(line) == add {
-			return nil
+		if strings.TrimSpace(line) == excludeLine {
+			return false, nil
 		}
 	}
-	line := add + "\n"
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
-		line = "\n" + line
+		text = append(text, '\n')
 	}
+	text = append(text, excludeLine+"\n"...)
 	if err := os.MkdirAll(filepath.Dir(path), excludeDirPerm); err != nil {
-		return err
+		return false, err
 	}
-	// Added at the end, not written anew, so a line that another process adds meanwhile stays.
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, excludePerm)
+	return true, store.WriteFileAtomic(path, text, excludePerm)
+}
+
+// dropExclude takes out the line that addExclude added to the exclude file at path.
+func dropExclude(path string) error {
+	text, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(line)
-	return errors.Join(err, f.Close())
+	lines := slices.DeleteFunc(strings.SplitAfter(string(text), "\n"), func(line string) bool {
+		return line == excludeLine+"\n"
+	})
+	return store.WriteFileAtomic(path, []byte(strings.Join(lines, "")), excludePerm)
 }

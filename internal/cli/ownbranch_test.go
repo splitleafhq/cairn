@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/splitleafhq/cairn/internal/store"
 )
 
 // codeClone is a clone, code, of a bare repository, origin.git, with one commit on main pushed, both in one temp
@@ -261,8 +263,8 @@ func TestInitOwnBranchAsksQuietly(t *testing.T) {
 }
 
 // The tracker is in its place only once it is whole, so no other process writes to one that a failed setup would
-// delete: the first commit's hook finds no .cairn yet. The code repository doesn't see the folder it is made in, here
-// or in a linked worktree, and nothing else stays behind.
+// delete: the first commit's hook finds no .cairn yet. The code repository doesn't see the folder it is made in, and
+// nothing else stays behind.
 func TestInitOwnBranchAppearsWhole(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the hook is a shell script")
@@ -274,19 +276,23 @@ func TestInitOwnBranchAppearsWhole(t *testing.T) {
 	if got, err := os.ReadFile(seen); err != nil || len(got) > 0 {
 		t.Errorf("during the setup: %q, %v; want no .cairn and nothing for git to add", got, err)
 	}
-	tr.git("worktree", "add", "-q", "-b", "linked", "../linked")
-	left := filepath.Join(filepath.Dir(tr.dir), "linked", ".cairn-tmp-init-1", ".cairn")
-	if err := os.MkdirAll(left, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(left, "config.yml"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if st := tr.git("-C", "../linked", "status", "--porcelain", "--untracked-files=all"); st != "" {
-		t.Errorf("a linked worktree's git sees %q", st)
-	}
 	if rest, _ := filepath.Glob(filepath.Join(tr.dir, ".cairn-*")); rest != nil {
 		t.Errorf("left behind: %q", rest)
+	}
+}
+
+// The code repository doesn't see the folder that plain init makes its tracker in either.
+func TestInitHidesItsFolder(t *testing.T) {
+	tr := codeClone(t)
+	err := store.Place(tr.dir, func(temp string) error {
+		_, err := store.Init(temp)
+		if st := tr.git("status", "--porcelain", "--untracked-files=all"); st != "" {
+			t.Errorf("during the setup the code repository's git sees %q", st)
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
 	}
 }
 
@@ -471,6 +477,9 @@ func TestInitOwnBranchSetupFails(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	tr.wantError(1, "error", "init", "--own-branch")
 	noCairn(t, tr.dir)
+	if tr.excludes("/.cairn") {
+		t.Error("a failed init left /.cairn ignored")
+	}
 
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	if code, out, errOut := tr.run("init", "--own-branch"); code != 0 || errOut != "" {

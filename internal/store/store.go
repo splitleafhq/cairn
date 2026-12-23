@@ -186,17 +186,18 @@ func (s *Store) SaveConfig(c model.Config) error {
 	return writeDoc(filepath.Join(s.Dir, ConfigFile), c.Fields(), "")
 }
 
-// InitTemp starts the name of the folder that Place makes.
-const InitTemp = DirName + "-tmp-init-"
-
-// Place has build make a tracker, .cairn, in a new folder in dir, and moves it to dir/.cairn. So another process sees
-// no tracker or a whole one, and of two that make one at once, one wins: the other's error is ErrExists.
+// Place has build make a tracker, .cairn, in a new folder .cairn-tmp-init-<random> in dir, and moves it to dir/.cairn.
+// So another process sees no tracker or a whole one, and of two that make one at once, one wins: the other's error is
+// ErrExists. A .gitignore in the new folder hides it from the git of the code around it.
 func Place(dir string, build func(temp string) error) error {
-	temp, err := os.MkdirTemp(dir, InitTemp)
+	temp, err := os.MkdirTemp(dir, DirName+"-tmp-init-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(temp)
+	if err := WriteFileAtomic(filepath.Join(temp, ignoreFile), []byte("*\n"), filePerm); err != nil {
+		return err
+	}
 	if err := build(temp); err != nil {
 		return err
 	}
