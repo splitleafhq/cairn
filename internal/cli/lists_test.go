@@ -151,11 +151,42 @@ func TestSearchRanksByMatches(t *testing.T) {
 	}
 }
 
-// Equal matches keep store order, which here is not id order.
-func TestSearchTiesKeepStoreOrder(t *testing.T) {
-	tr := searchTracker(t)
-	if ids := searchIDs(t, tr.list("search", "row")); !reflect.DeepEqual(ids, []string{"4567", "0123"}) {
-		t.Fatalf("row: %q", ids)
+// search lists the likeliest issue first: a word few issues have counts more than a common one, a word in the title
+// counts more than one in the text, and between equals the newest comes first. Each case files its issues oldest first.
+func TestSearchBestFirst(t *testing.T) {
+	type filed struct{ title, body string }
+	for _, c := range []struct {
+		name, query string
+		issues      []filed
+		want        []int // the issues in the order search lists them
+	}{
+		{"a rare word", "portal page", []filed{
+			{"one", "page"}, {"two", "The portal is slow."}, {"three", "page"}, {"four", "page"}}, []int{1, 3, 2, 0}},
+		{"a word in the title", "portal", []filed{
+			{"portal", ""}, {"two", "Unlike the portal, this works."}}, []int{0, 1}},
+		{"a match above a long issue with one of the words", "phone view of jobs", []filed{
+			{"Agent portal", "A phone view of queued jobs."},
+			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
+		{"the newest of equals", "portal", []filed{{"portal a", ""}, {"portal b", ""}}, []int{1, 0}},
+		// Added up as floating-point numbers, in the order the texts have the words, these two scores differ.
+		{"the newest of equals that say it in another order", "alpha beta gamma", []filed{
+			{"one", "alpha beta gamma"}, {"two", "alpha gamma beta"},
+			{"three", "gamma"}, {"four", "gamma"}, {"five", "gamma"}, {"six", "gamma"}}, []int{1, 0, 5, 4, 3, 2}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := newTracker(t)
+			var ids, want []string
+			for n, i := range c.issues {
+				tr.now = t0.Add(time.Duration(n) * time.Minute)
+				ids = append(ids, tr.issue("new", i.title, "--body", i.body).ID)
+			}
+			for _, n := range c.want {
+				want = append(want, ids[n])
+			}
+			if got := searchIDs(t, tr.list("search", c.query)); !reflect.DeepEqual(got, want) {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
 	}
 }
 

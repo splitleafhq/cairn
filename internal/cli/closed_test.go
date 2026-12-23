@@ -2,6 +2,7 @@ package cli
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -122,10 +123,11 @@ func TestSearchHidesArchived(t *testing.T) {
 	tr := newTracker(t)
 	tr.writeConfig(archivedConfig)
 	ids := tr.statuses("open", "done", "archived")
-	checkRows(t, tr, []string{"search", "issue"}, ids[:2])
+	slices.Reverse(ids) // search lists the newest of equal matches first
+	checkRows(t, tr, []string{"search", "issue"}, ids[1:])
 	checkRows(t, tr, []string{"search", "issue", "--archived"}, ids)
 	checkRows(t, tr, []string{"search", "--archived", "--all", "issue"}, ids)
-	if code, out, _ := tr.run("search", "issue", "--limit", "1"); code != 0 || out != ids[0]+"\t1\tissue 1\n" {
+	if code, out, _ := tr.run("search", "issue", "--limit", "1"); code != 0 || out != ids[1]+"\t1\tissue 2\n" {
 		t.Fatalf("text: exit %d, %q", code, out)
 	}
 }

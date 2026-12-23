@@ -249,7 +249,12 @@ An agent with only the binary learns these from `cairn help`:
   (a repeat, a note that only says who took or released the issue). Git history still holds it.
 
 ## Search
-- `search` scans titles, bodies and active comments for the words given, and ranks by how many match.
+- `search` scans titles, bodies and active comments for the words given, and lists the likeliest issue first:
+  - A word counts by how rare it is among the issues searched, log(1 + issues searched / issues with the word), so one
+    telling word outweighs several common ones.
+  - A word that is in the issue's title counts twice.
+  - Between equal scores, the newest issue comes first.
+  - The number it prints is how many of the words match, not the score.
 - `--meaning` is optional:
   - It needs `embeddings_url`, an OpenAI-compatible `/v1/embeddings` endpoint.
   - Vectors are cached in `.cairn/.index/`, keyed by each file's hash.

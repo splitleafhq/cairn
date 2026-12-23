@@ -21,9 +21,9 @@ func Split(s string) []string {
 	return result
 }
 
-// Shared is the number of distinct words that a and b have in common, with words as Split gives them.
-func Shared(a, b string) int {
-	return shared(Split(a), Split(b))
+// Common returns the distinct words that a and b both have, in the order b has them, with words as Split gives them.
+func Common(a, b string) []string {
+	return common(Split(a), Split(b))
 }
 
 // Overlap is the word-overlap score of a and b: the number of distinct words in both, divided as a float64 by the
@@ -31,7 +31,7 @@ func Shared(a, b string) int {
 // a word and 1 when both have the same words.
 func Overlap(a, b string) float64 {
 	wa, wb := Split(a), Split(b)
-	both := shared(wa, wb)
+	both := len(common(wa, wb))
 	either := len(wa) + len(wb) - both
 	if either == 0 {
 		return 0
@@ -39,19 +39,19 @@ func Overlap(a, b string) float64 {
 	return float64(both) / float64(either)
 }
 
-// shared counts the words in both a and b, which each hold distinct words.
-func shared(a, b []string) int {
+// common is the words in both a and b, which each hold distinct words, in b's order.
+func common(a, b []string) []string {
 	inA := make(map[string]bool, len(a))
 	for _, w := range a {
 		inA[w] = true
 	}
-	n := 0
+	var both []string
 	for _, w := range b {
 		if inA[w] {
-			n++
+			both = append(both, w)
 		}
 	}
-	return n
+	return both
 }
 
 func notWordRune(r rune) bool {
