@@ -46,6 +46,8 @@ func TestIssueFormat(t *testing.T) {
 		{"other bullets and bold", want + "\n__Done when__\n+ It has it.\n__Source:__ a log\n", nil},
 		{"other numbers, and a section at the end", want + "\n## Done when\n1) It has it.\n## Source\nA log.\n## Notes\nNone.\n", nil},
 		{"a source in bold", want + "\n\nDone when:\n- It has it.\n\nSource:\n**\"rows are missing\"**\n", nil},
+		{"headings closed with #", want + "\n\n## Done when ##\n- It has it.\n\n## Source ##\nA log.\n", nil},
+		{"a log in a code block as the source", want + "\n\nDone when:\n- It has it.\n\nSource:\n```\n## Done when\n```\n", nil},
 		{"no body", "", []string{noStory, noDone, noSource}},
 		{"plain text", "The last row is missing.", []string{noStory, noDone, noSource}},
 		{"no reason", "As the owner, I want the last row.\n\nDone when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
@@ -56,6 +58,11 @@ func TestIssueFormat(t *testing.T) {
 			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"the reason in the list", "As the owner, I want the last row.\n## Done when\n- It is there, so that totals add up.\n\n" +
 			"Source: a log\n", []string{noStory}},
+		{"the reason in a bullet", "As the owner, I want the last row.\n- Keep the order, so that totals add up.\n\n" +
+			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
+		{"a list and a source only in code blocks", want + "\n\nDone when:\n```diff\n- old\n+ new\n```\n\n" +
+			"~~~~yaml\n~~~\nsource: input.csv\n~~~~\n", []string{noDone, noSource}},
+		{"a source that is only an underline", want + "\n\nDone when:\n- It has it.\n\nSource\n------\n", []string{noSource}},
 		{"empty sections before another with a list", want + "\n\n## Done when\n\n## Source\n\n## Notes\n- a note\n",
 			[]string{noDone, noSource}},
 		{"the same in bold", want + "\n\n**Done when:**\n\n**Notes:**\n- a note\n\n**Source:** a log\n", []string{noDone}},
@@ -145,6 +152,11 @@ func TestHelpFormat(t *testing.T) {
 	if got := rules(tr, "help"); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
+	tr.writeConfig("---\ncomment_max_words: 150\n---\n")
+	if _, out, _ := tr.run("help"); !strings.HasSuffix(out, "\n  "+helpRules[len(helpRules)-1]+"\n  "+want[len(want)-1]+"\n") {
+		t.Errorf("with one key, as text: %q", out)
+	}
+	tr.writeConfig("---\nissue_format: story\nissue_max_words: 200\ncomment_max_words: 150\n---\n")
 	outside := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
 	if got := rules(outside, "-C", tr.dir, "help"); !reflect.DeepEqual(got, want) {
 		t.Errorf("-C: got  %q\nwant %q", got, want)

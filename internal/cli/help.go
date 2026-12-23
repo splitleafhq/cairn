@@ -15,9 +15,11 @@ func runVersion(c *call) (output, error) {
 // dirErr is what is wrong with the folder of dirFlag: there is no such tracker then.
 func runHelp(c *call, dirErr error) (output, error) {
 	rules := slices.Clone(agentRules)
-	if s, err := c.findStore(); err == nil && dirErr == nil {
-		if cfg, err := s.Config(); err == nil {
-			rules = append(rules, writingRules(cfg)...)
+	if dirErr == nil {
+		if s, err := c.findStore(); err == nil {
+			if cfg, err := s.Config(); err == nil {
+				rules = append(rules, writingRules(cfg)...)
+			}
 		}
 	}
 	const indent = "\n  "

@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/splitleafhq/cairn/internal/model"
@@ -30,10 +29,12 @@ const (
 var (
 	storyRe = regexp.MustCompile(`(?is)^As\s.+\bI\s+want\s.+\bso\s+that\s+\S`)
 	// sectionRe is the start of a section of the format, as "Source: …", or as a heading or in bold as Markdown has them.
-	sectionRe = regexp.MustCompile(`(?i)^(?:#+\s+)?(?:\*\*|__)?(done when|source)(?:\*\*|__)?(?::(?:\*\*|__)?(.*))?$`)
+	sectionRe = regexp.MustCompile(`(?i)^(?:#+\s+)?(?:\*\*|__)?(done when|source)(?:\*\*|__)?(?::(?:\*\*|__)?(.*)|\s+#+)?$`)
 	// headingRe is any other heading: Markdown's, or a line in bold that ends in a colon.
 	headingRe = regexp.MustCompile(`^(?:#{1,6}\s|(?:\*\*|__).+(?::\*\*|:__|\*\*:|__:)$)`)
 	itemRe    = regexp.MustCompile(`^(?:[-*+]|[0-9]+[.)])\s+\S`)
+	fenceRe   = regexp.MustCompile("^(?:`{3,}|~{3,})")
+	lineRe    = regexp.MustCompile(`^(?:-+|=+)$`) // drawn across the page or under a heading
 )
 
 // checkBody refuses the body of a new issue that breaks the config's issue_format or issue_max_words. The error lists
@@ -53,33 +54,49 @@ func checkBody(body string, cfg model.Config) error {
 	return usageError("issue body: " + strings.Join(clauses, "; "))
 }
 
-// storyProblems is what the body lacks of model.FormatStory.
+// storyProblems is what the body lacks of model.FormatStory. In a block of code nothing is a heading or an item.
 func storyProblems(body string) []string {
-	parts := map[string][]string{} // the lines of each part that have text
-	part := partStory
+	var story []string // the lines of the first paragraph
+	hasItem, hasSource := false, false
+	part, fence := partStory, "" // where the line is, and what the block of code it is in started with
 	for line := range strings.Lines(body) {
 		line = strings.TrimSpace(line)
+		switch mark := fenceRe.FindString(line); {
+		case fence != "":
+			if strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]) == "" {
+				fence = ""
+			}
+			hasSource = hasSource || part == partSource
+			continue
+		case mark != "":
+			fence = mark
+			continue
+		}
 		if m := sectionRe.FindStringSubmatch(line); m != nil {
 			part, line = strings.ToLower(m[1]), strings.TrimSpace(m[2])
-			if part == partDone {
-				delete(parts, partSource) // a source comes after it
-			}
-			delete(parts, part)
-		} else if headingRe.MatchString(line) || line == "" && part == partStory && parts[partStory] != nil {
+			hasItem = hasItem && part == partSource
+			hasSource = false // it comes after what done means
+		} else if headingRe.MatchString(line) || part == partStory && (itemRe.MatchString(line) || line == "" && story != nil) {
 			part = ""
 		}
-		if line != "" {
-			parts[part] = append(parts[part], line)
+		switch {
+		case line == "" || lineRe.MatchString(line):
+		case part == partStory:
+			story = append(story, line)
+		case part == partDone:
+			hasItem = hasItem || itemRe.MatchString(line)
+		case part == partSource:
+			hasSource = true
 		}
 	}
 	var problems []string
-	if !storyRe.MatchString(strings.Join(parts[partStory], "\n")) {
+	if !storyRe.MatchString(strings.Join(story, "\n")) {
 		problems = append(problems, wantStory)
 	}
-	if !slices.ContainsFunc(parts[partDone], itemRe.MatchString) {
+	if !hasItem {
 		problems = append(problems, wantDone)
 	}
-	if parts[partSource] == nil {
+	if !hasSource {
 		problems = append(problems, wantSource)
 	}
 	return problems
