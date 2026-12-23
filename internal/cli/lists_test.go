@@ -329,8 +329,8 @@ func TestOneLineFromFiles(t *testing.T) {
 	}{
 		{[]string{"ls"}, "7f3k\t" + `open\nforged` + "\talpha\n"},
 		{[]string{"tags"}, `a\rb` + "\t1\n"},
-		{[]string{"board"}, "backlog (0)\n\nopen (0)\n\nin-progress (0)\n\n" + `open\nforged` + " (1)\n\t7f3k\t" +
-			model.FormatTime(t0) + "\t" + `a\rb` + "\talpha\n\ndone (0, collapsed)\n"},
+		{[]string{"board"}, "backlog (0)\n\nopen (0)\n\nin-progress (0)\n\ndone (0, collapsed)\n\n" +
+			`open\nforged` + " (1)\n\t7f3k\t" + model.FormatTime(t0) + "\t" + `a\rb` + "\talpha\n"},
 		{[]string{"board", "--html", "a\nb.html"}, "wrote " + filepath.Join(tr.dir, `a\nb.html`) + "\n"},
 	} {
 		if code, out, _ := tr.run(tt.args...); code != 0 || out != tt.want {
