@@ -23,7 +23,6 @@ const (
 	excludeLine  = "/" + store.DirName // the code repository's ignore line for the tracker's folder
 	excludePath  = "info/exclude"      // where the code repository keeps ignore lines it does not commit
 	initMessage  = commitPrefix + "init"
-	initTemp     = store.DirName + "-tmp-init-" // starts the name of the folder where init makes the tracker
 
 	// fetchOrigin brings origin/cairn into a clone that follows other branches only.
 	fetchOrigin = "git fetch " + originName + " " + ownBranch + ":" + originRef
@@ -74,8 +73,8 @@ func (g gitRepo) holdsTracker() bool {
 	return err == nil
 }
 
-// initOwnBranch runs init --own-branch, as the package doc describes: every check first, then the exclude line, then
-// the clone or the new repository.
+// initOwnBranch runs init --own-branch, as the package doc describes: every check first, then the clone or the new
+// repository, made aside and moved into place, then the exclude line.
 func (c *call) initOwnBranch() (output, error) {
 	g := gitRepo{dir: c.env.Dir}
 	out, err := g.run("rev-parse", "--show-prefix", "--git-dir", "--git-common-dir", "--git-path", excludePath)
@@ -111,47 +110,44 @@ func (c *call) initOwnBranch() (output, error) {
 	if !filepath.IsAbs(exclude) {
 		exclude = filepath.Join(c.env.Dir, exclude)
 	}
-	for _, line := range []string{excludeLine, "/" + initTemp + "*"} {
-		if err := addExclude(exclude, line); err != nil {
-			return output{}, err
-		}
-	}
-	// The tracker is made in a folder that nobody looks in and moved into place when it is whole. Another process could
-	// write to one made in place, and a failed setup would delete that write.
-	temp, err := os.MkdirTemp(c.env.Dir, initTemp)
-	if err != nil {
+	if err := addExclude(exclude, "/"+store.InitTemp+"*"); err != nil {
 		return output{}, err
 	}
-	defer os.RemoveAll(temp)
-	t := gitRepo{dir: filepath.Join(temp, store.DirName)}
 	dir := filepath.Join(c.env.Dir, store.DirName)
 	text := "initialized " + dir + " on branch " + ownBranch + "\n"
 	if attach {
 		text = "attached " + dir + " to " + originBranch + "\n"
-		_, err = g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, t.dir)
-	} else {
-		err = setUpOwnBranch(temp, url)
 	}
-	if err == nil {
-		err = g.copyIdentity(t)
-	}
-	if err != nil {
-		return output{}, err
-	}
-	if !attach {
-		_, err = t.run("add", "-A")
+	err = store.Place(c.env.Dir, func(temp string) error {
+		t := gitRepo{dir: filepath.Join(temp, store.DirName)}
+		if attach {
+			if _, err := g.run("clone", "-q", "--single-branch", "--branch", ownBranch, url, t.dir); err != nil {
+				return err
+			}
+			return g.copyIdentity(t)
+		}
+		if err := setUpOwnBranch(temp, url); err != nil {
+			return err
+		}
+		if err := g.copyIdentity(t); err != nil {
+			return err
+		}
+		_, err := t.run("add", "-A")
 		if err == nil {
 			_, err = t.run("commit", "-q", "-m", initMessage)
 		}
 		if err != nil {
 			c.warn(notCommittedPrefix + err.Error())
 		}
-	}
-	if err := os.Rename(t.dir, dir); err != nil {
-		if _, statErr := os.Lstat(dir); statErr == nil {
-			return output{}, store.ErrExists // another init was faster
-		}
+		return nil
+	})
+	if err != nil {
 		return output{}, err
+	}
+	// Only now is .cairn this tracker: a plain one that another init made meanwhile must not be ignored.
+	if err := addExclude(exclude, excludeLine); err != nil {
+		c.warn(fmt.Sprintf("the code repository does not ignore the tracker: add the line %s to %s: %v",
+			excludeLine, exclude, err))
 	}
 	return output{initJSON{Dir: dir, Branch: ownBranch}, text}, nil
 }
@@ -251,12 +247,18 @@ func addExclude(path, add string) error {
 			return nil
 		}
 	}
+	line := add + "\n"
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
-		text = append(text, '\n')
+		line = "\n" + line
 	}
-	text = append(text, add+"\n"...)
 	if err := os.MkdirAll(filepath.Dir(path), excludeDirPerm); err != nil {
 		return err
 	}
-	return store.WriteFileAtomic(path, text, excludePerm)
+	// Added at the end, not written anew, so a line that another process adds meanwhile stays.
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, excludePerm)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(line)
+	return errors.Join(err, f.Close())
 }

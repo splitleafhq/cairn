@@ -304,9 +304,10 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   it is.
 - The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, in its
   file or in one it includes, so its commits have the same author. Settings of one worktree are not read.
-- The tracker is made in a folder beside it, `.cairn-tmp-init-…`, and moved to `.cairn` when it is whole, so nobody
-  writes to one whose setup then fails. A second line in `.git/info/exclude`, `/.cairn-tmp-init-*`, hides it from the
-  code repository. An `init` that is killed can leave that folder behind; delete it.
+- Both forms of `init` make the tracker in a folder beside it, `.cairn-tmp-init-…`, and move it to `.cairn` when it is
+  whole, so nobody writes to one whose setup then fails, and of two that run at once one wins. With `--own-branch`, a
+  second line in `.git/info/exclude`, `/.cairn-tmp-init-*`, hides that folder from the code repository. An `init` that
+  is killed can leave the folder behind; delete it.
 - `cairn init` without the flag will not start a second tracker: not in a checkout's top folder where `origin/cairn`
   holds one (it names the command that attaches it), and not where a tracker on its own branch already serves the
   folder.

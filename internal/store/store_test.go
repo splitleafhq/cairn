@@ -79,37 +79,57 @@ func TestInit(t *testing.T) {
 	}
 }
 
-// Only one of two Inits at the same moment makes the tracker. Another process, as init --own-branch does, moves a whole
-// tracker into place just before this Init makes its first folder, or its second; this one then changes nothing.
-func TestInitLosesToAnother(t *testing.T) {
-	for _, before := range []int{1, 2} {
+// Another process sees no tracker or a whole one, so nothing it writes can stop Init halfway.
+func TestInitAppearsWhole(t *testing.T) {
+	for range 20 {
 		dir := t.TempDir()
-		other, err := Init(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		config := []byte("---\ncommit: true\n---\n")
-		if err := os.WriteFile(filepath.Join(other.Dir, ConfigFile), config, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		made, old := 0, makeDir
-		makeDir = func(path string, perm fs.FileMode) error {
-			if made++; made == before {
-				os.Remove(filepath.Join(dir, DirName)) // on Unix, a rename replaces an empty folder
-				if err := os.Rename(other.Dir, filepath.Join(dir, DirName)); err != nil {
-					t.Fatal(err)
-				}
+		done := make(chan error, 1)
+		go func() {
+			_, err := Init(dir)
+			done <- err
+		}()
+		for {
+			if _, err := os.Lstat(filepath.Join(dir, DirName)); err == nil {
+				break
 			}
-			return old(path, perm)
 		}
-		_, err = Init(dir)
-		makeDir = old
-		if !errors.Is(err, ErrExists) {
-			t.Errorf("before folder %d: %v, want ErrExists", before, err)
+		for _, name := range []string{ConfigFile, ignoreFile, IssuesDir, milestonesDir} {
+			if _, err := os.Lstat(filepath.Join(dir, DirName, name)); err != nil {
+				t.Error(err)
+			}
 		}
-		if got, err := os.ReadFile(filepath.Join(dir, DirName, ConfigFile)); err != nil || string(got) != string(config) {
-			t.Errorf("before folder %d: the other's config.yml is now %q, %v", before, got, err)
+		if err := <-done; err != nil {
+			t.Error(err)
 		}
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+// Of two that make a tracker at once, one wins and keeps its files, and the other leaves nothing behind.
+func TestPlaceLosesToAnother(t *testing.T) {
+	dir := t.TempDir()
+	config := []byte("---\ncommit: true\n---\n")
+	err := Place(dir, func(temp string) error {
+		other, err := Init(dir)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(other.Dir, ConfigFile), config, 0o644); err != nil {
+			return err
+		}
+		_, err = Init(temp)
+		return err
+	})
+	if !errors.Is(err, ErrExists) {
+		t.Errorf("%v, want ErrExists", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, DirName, ConfigFile)); err != nil || string(got) != string(config) {
+		t.Errorf("the other's config.yml is now %q, %v", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left behind: %v", entries)
 	}
 }
 

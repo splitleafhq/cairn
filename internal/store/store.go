@@ -186,31 +186,50 @@ func (s *Store) SaveConfig(c model.Config) error {
 	return writeDoc(filepath.Join(s.Dir, ConfigFile), c.Fields(), "")
 }
 
-// makeDir makes one of Init's folders. It is a variable so that a test can act just before it.
-var makeDir = os.Mkdir
+// InitTemp starts the name of the folder that Place makes.
+const InitTemp = DirName + "-tmp-init-"
+
+// Place has build make a tracker, .cairn, in a new folder in dir, and moves it to dir/.cairn. So another process sees
+// no tracker or a whole one, and of two that make one at once, one wins: the other's error is ErrExists.
+func Place(dir string, build func(temp string) error) error {
+	temp, err := os.MkdirTemp(dir, InitTemp)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temp)
+	if err := build(temp); err != nil {
+		return err
+	}
+	to := filepath.Join(dir, DirName)
+	if err := os.Rename(filepath.Join(temp, DirName), to); err != nil {
+		if _, statErr := os.Lstat(to); statErr == nil {
+			return ErrExists
+		}
+		return err
+	}
+	return nil
+}
 
 // Init makes dir/.cairn with config.yml (DefaultConfig's fields, empty body), an issues and a milestones folder, and
 // a .gitignore holding ".index/\n" and ".cairn-tmp-*\n", so git never sees WriteFileAtomic's temporary files. It
 // returns ErrExists when dir/.cairn already exists and changes nothing.
 func Init(dir string) (*Store, error) {
-	s := &Store{Dir: filepath.Join(dir, DirName)}
-	// Each folder must be new, so of two processes that do this at once, only one goes on to write the files.
-	for _, sub := range []string{"", IssuesDir, milestonesDir} {
-		err := makeDir(filepath.Join(s.Dir, sub), dirPerm)
-		if errors.Is(err, fs.ErrExist) {
-			return nil, ErrExists
+	err := Place(dir, func(temp string) error {
+		s := &Store{Dir: filepath.Join(temp, DirName)}
+		for _, sub := range []string{IssuesDir, milestonesDir} {
+			if err := os.MkdirAll(filepath.Join(s.Dir, sub), dirPerm); err != nil {
+				return err
+			}
 		}
-		if err != nil {
-			return nil, err
+		if err := s.SaveConfig(model.DefaultConfig()); err != nil {
+			return err
 		}
-	}
-	if err := writeDoc(filepath.Join(s.Dir, ConfigFile), model.DefaultConfig().Fields(), ""); err != nil {
+		return WriteFileAtomic(filepath.Join(s.Dir, ignoreFile), []byte(ignored), filePerm)
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err := WriteFileAtomic(filepath.Join(s.Dir, ignoreFile), []byte(ignored), filePerm); err != nil {
-		return nil, err
-	}
-	return s, nil
+	return &Store{Dir: filepath.Join(dir, DirName)}, nil
 }
 
 // Config reads config.yml, or returns model.DefaultConfig when the file is missing.

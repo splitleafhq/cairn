@@ -268,16 +268,8 @@ func TestInitOwnBranchAppearsWhole(t *testing.T) {
 		t.Skip("the hook is a shell script")
 	}
 	tr := codeClone(t)
-	template, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
-	if err := os.Mkdir(filepath.Join(template, "hooks"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	hook := "#!/bin/sh\nunset $(git rev-parse --local-env-vars)\ncd '" + tr.dir + "'\n" +
-		"{ ls -d .cairn; git status --porcelain --untracked-files=all; } > '" + seen + "' 2>/dev/null\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(template, "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_TEMPLATE_DIR", template)
+	seen := filepath.Join(t.TempDir(), "seen")
+	tr.duringSetup("{ ls -d .cairn; git status --porcelain --untracked-files=all; } > '" + seen + "' 2>/dev/null")
 	tr.write("init", "--own-branch")
 	if got, err := os.ReadFile(seen); err != nil || len(got) > 0 {
 		t.Errorf("during the setup: %q, %v; want no .cairn and nothing for git to add", got, err)
@@ -296,6 +288,36 @@ func TestInitOwnBranchAppearsWhole(t *testing.T) {
 	if rest, _ := filepath.Glob(filepath.Join(tr.dir, ".cairn-*")); rest != nil {
 		t.Errorf("left behind: %q", rest)
 	}
+}
+
+// When plain init makes a tracker during the setup, that one stays as it is, and the code repository doesn't ignore it.
+func TestInitOwnBranchLosesToPlainInit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	tr := codeClone(t)
+	tr.duringSetup("mkdir .cairn && echo plain > .cairn/config.yml")
+	tr.wantError(1, "exists", "init", "--own-branch")
+	if got, err := os.ReadFile(filepath.Join(tr.dir, ".cairn", "config.yml")); err != nil || string(got) != "plain\n" {
+		t.Errorf("the plain tracker's config.yml is now %q, %v", got, err)
+	}
+	if st := tr.git("status", "--porcelain", "--untracked-files=all"); st != "?? .cairn/config.yml\n" {
+		t.Errorf("code repository status %q, want the plain tracker's file", st)
+	}
+}
+
+// duringSetup has init --own-branch run script in the code repository, from the hook of the tracker's first commit.
+func (tr *tracker) duringSetup(script string) {
+	tr.t.Helper()
+	template := tr.t.TempDir()
+	if err := os.Mkdir(filepath.Join(template, "hooks"), 0o755); err != nil {
+		tr.t.Fatal(err)
+	}
+	hook := "#!/bin/sh\nunset $(git rev-parse --local-env-vars)\ncd '" + tr.dir + "'\n" + script + "\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(template, "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
+		tr.t.Fatal(err)
+	}
+	tr.t.Setenv("GIT_TEMPLATE_DIR", template)
 }
 
 // Commits in the tracker carry the identity that the code repository's own config sets, not the global one, in a new
