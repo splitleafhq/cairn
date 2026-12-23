@@ -28,7 +28,7 @@ var titleNounSuffixes = []string{"tion", "sion", "ment", "ness", "ity", "ful", "
 
 // titleVerbs are verbs that end like the nouns above.
 var titleVerbs = []string{"augment", "comment", "condition", "document", "experiment", "fragment", "harness", "implement",
-	"mention", "partition", "position", "question", "segment", "supplement"}
+	"mention", "partition", "position", "provision", "question", "segment", "supplement"}
 
 // The tokens a title may not hold: an item id, as cairn:<id>, and an issue or pull request number, as #<digits>.
 // An id is 4 to 8 characters of id.Alphabet, matched whatever the case, so a reference is caught as it was typed.
@@ -39,7 +39,7 @@ var (
 
 // namePrefix is a name put before the title proper, as in "Exporter: keep the last row": one or two words, a colon and
 // a space. After three words or more, a colon is part of the sentence.
-var namePrefix = regexp.MustCompile(`^\s*[^\s:]+(\s+[^\s:]+)?:[\s\p{Zs}]`)
+var namePrefix = regexp.MustCompile(`^[\s\p{Zs}]*[^\s\p{Zs}:]+([\s\p{Zs}]+[^\s\p{Zs}:]+)?:[\s\p{Zs}]`)
 
 // checkTitle refuses a title that breaks the shape rule, listing every violation together with the measured length
 // and how to fix it, as the package comment says.
