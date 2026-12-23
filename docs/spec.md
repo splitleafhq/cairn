@@ -201,6 +201,9 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   best matches. When rows are left out, the command warns `30 of 672 shown; --limit N or --all for more`. `"total"`
   is how many rows there were before the cut, whether or not any were cut. There are no pages: narrow with a filter
   or a better query.
+- `search` and `ls --owed` list the issues first and read their comments after. An issue that another process removes
+  in between is left out, and so is a comment that is gone when its turn comes, there and in `show`. Any other file
+  that can't be read is an error. `show` of an issue that is gone is still `not_found`.
 - `ls` lists open work, and `search` leaves out archived issues, as "Closed and archived issues" below says.
 - Exit codes:
   - 0: ok;

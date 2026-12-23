@@ -109,7 +109,11 @@ func runLs(c *call) (output, error) {
 			// rows the other filters kept.
 			comments := v.comments
 			if v.branch == "" {
-				if comments, err = s.LoadComments(v.issue.ID); err != nil {
+				comments, err = s.LoadComments(v.issue.ID)
+				if errors.Is(err, store.ErrNotFound) {
+					continue // another process removed the issue since it was listed
+				}
+				if err != nil {
 					return output{}, err
 				}
 			}
@@ -189,6 +193,9 @@ func runSearch(c *call) (output, error) {
 			continue
 		}
 		comments, err := s.LoadComments(i.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // another process removed the issue since it was listed
+		}
 		if err != nil {
 			return output{}, err
 		}

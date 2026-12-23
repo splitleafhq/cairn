@@ -231,6 +231,9 @@ func TestReadIssue(t *testing.T) {
 	if _, cs, err := ReadIssue("7f3k", folder("issue.md", "c-0001.md")); err != nil || len(cs) != 1 {
 		t.Errorf("a comment the folder does not list: %d comments, %v", len(cs), err)
 	}
+	if _, cs, err := ReadIssue("7f3k", folder("issue.md", "c-0001.md", "c-0003.md")); err != nil || len(cs) != 1 {
+		t.Errorf("a comment purged since the folder was listed: %d comments, %v", len(cs), err)
+	}
 	if _, _, err := ReadIssue("7f3k", folder("c-0001.md")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no issue.md: %v", err)
 	}
@@ -277,6 +280,16 @@ func TestLoadComments(t *testing.T) {
 	}
 	if _, err := s.LoadComments("aaaa"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("a comment that does not parse: %v", err)
+	}
+	// An issue.md that is there but can't be read is an error, not a missing issue: search would leave it out unseen.
+	if err := os.Remove(filepath.Join(folder, "issue.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("issue.md", filepath.Join(folder, "issue.md")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if _, err := s.LoadComments("aaaa"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("an issue.md that can't be read: %v", err)
 	}
 }
 

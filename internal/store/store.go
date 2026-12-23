@@ -234,10 +234,11 @@ func (s *Store) LoadIssue(issueID string) (model.Issue, []model.Comment, error) 
 }
 
 // LoadComments reads the comments in issues/<id> on disk, sorted as ReadIssue sorts them, without reading issue.md.
-// It returns ErrNotFound when the id is not valid or the folder has no issue.md.
+// It returns ErrNotFound when the id is not valid or the folder has no issue.md, so for an issue that ListIssues has
+// just listed, it means that another process removed the issue since.
 func (s *Store) LoadComments(issueID string) ([]model.Comment, error) {
-	if !s.hasIssue(issueID) {
-		return nil, ErrNotFound
+	if err := s.checkIssue(issueID); err != nil {
+		return nil, err
 	}
 	f, err := s.issueFolder(issueID)
 	if err != nil {
@@ -300,7 +301,7 @@ func (f Folder) parse(name string) ([]doc.Field, []byte, error) {
 // ReadIssue reads the issue issueID from its folder f: issue.md and every c-*.md file beside it. Comments are sorted
 // by At, then by ID. Other files, temporary ones included, are ignored. It returns ErrNotFound when the id is not
 // valid or issue.md is missing, and an error when a file does not parse or its id does not match its folder or file
-// name.
+// name. A comment file that is gone by the time it is read, as when another process purges it, is left out.
 func ReadIssue(issueID string, f Folder) (model.Issue, []model.Comment, error) {
 	if !id.Valid(issueID) {
 		return model.Issue{}, nil, ErrNotFound
@@ -330,8 +331,8 @@ func (s *Store) SaveIssue(i model.Issue) error {
 
 // SaveComment writes issues/<issueID>/<c.ID>.md. It returns ErrNotFound when the issue does not exist.
 func (s *Store) SaveComment(issueID string, c model.Comment) error {
-	if !s.hasIssue(issueID) {
-		return ErrNotFound
+	if err := s.checkIssue(issueID); err != nil {
+		return err
 	}
 	if !id.ValidComment(c.ID) {
 		return fmt.Errorf("store: bad comment id %q", c.ID)
@@ -385,8 +386,8 @@ func (s *Store) NewIssueID(r io.Reader) (string, error) {
 // NewCommentID returns a comment id from id.NewComment, unused among the issue's comments. It returns ErrNotFound
 // when the issue does not exist.
 func (s *Store) NewCommentID(issueID string, r io.Reader) (string, error) {
-	if !s.hasIssue(issueID) {
-		return "", ErrNotFound
+	if err := s.checkIssue(issueID); err != nil {
+		return "", err
 	}
 	f, err := s.issueFolder(issueID)
 	if err != nil {
@@ -421,8 +422,8 @@ func (s *Store) RemoveIssue(issueID string) error {
 // parse can still go. It returns ErrNotFound when the issue id is not valid or the issue does not exist, and
 // ErrNoComment when the comment id is not valid or the comment file does not exist.
 func (s *Store) RemoveComment(issueID, commentID string) error {
-	if !s.hasIssue(issueID) {
-		return ErrNotFound
+	if err := s.checkIssue(issueID); err != nil {
+		return err
 	}
 	if !id.ValidComment(commentID) {
 		return ErrNoComment
@@ -525,13 +526,17 @@ func (s *Store) milestonePath(milestoneID string) string {
 	return filepath.Join(s.Dir, milestonesDir, milestoneID+docExt)
 }
 
-// hasIssue reports whether issueID is valid and its folder holds issue.md.
-func (s *Store) hasIssue(issueID string) bool {
+// checkIssue returns ErrNotFound when issueID is not valid or its folder holds no issue.md, and the system's error when
+// it can't tell.
+func (s *Store) checkIssue(issueID string) error {
 	if !id.Valid(issueID) {
-		return false
+		return ErrNotFound
 	}
 	_, err := os.Stat(filepath.Join(s.issueDir(issueID), issueFile))
-	return err == nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // issueIDs returns the names of the folders in issues/ that are valid issue ids, whether or not they hold issue.md.
@@ -588,6 +593,9 @@ func readComments(f Folder) ([]model.Comment, error) {
 			continue
 		}
 		c, err := readComment(commentID, f)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // purged since the folder was listed
+		}
 		if err != nil {
 			return nil, err
 		}
