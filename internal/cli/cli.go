@@ -105,9 +105,9 @@
 //
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
-//     nothing, when Env.Dir already has a .cairn, or when store.Find from Env.Dir reaches a tracker on its own branch,
-//     as a linked worktree reaches its main checkout's, with a message that names that tracker's folder; with or
-//     without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
+//     nothing, when Env.Dir already has a .cairn, with a message that says so when it holds no tracker, or when
+//     store.Find from Env.Dir reaches a tracker on its own branch, as a linked worktree reaches its main checkout's,
+//     with a message that names that tracker's folder; with or without --own-branch. Without it, when Env.Dir has a .git, init runs git once, and is "exists" too when
 //     origin/cairn holds a tracker (a config.yml at its top), with a message that names cairn init --own-branch.
 //     Text: "initialized <the .cairn path>\n". Data: {"dir": the .cairn path, "branch": ""}.
 //   - init --own-branch: keeps the tracker on the branch cairn, in a git repository of its own at .cairn. After
@@ -494,10 +494,15 @@ func (c *call) openStore() (*store.Store, error) {
 	return s, err
 }
 
-// findStore is the tracker that store.Find reaches from Env.Dir, else, unless dirFlag was given, the global tracker
+// findStore is the tracker that store.Find reaches from Env.Dir with its links resolved, since the walk up needs the
+// folder's real parents and os.Getwd can name a link's own path, else, unless dirFlag was given, the global tracker
 // that the user config file names (store.Global).
 func (c *call) findStore() (*store.Store, error) {
-	s, err := store.Find(c.env.Dir)
+	dir, err := filepath.EvalSymlinks(c.env.Dir)
+	if err != nil {
+		return nil, err
+	}
+	s, err := store.Find(dir)
 	if !errors.Is(err, store.ErrNoTracker) || c.dirGiven {
 		return s, err
 	}
