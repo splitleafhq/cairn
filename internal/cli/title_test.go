@@ -123,6 +123,8 @@ func TestTitleNotReferencesAreAccepted(t *testing.T) {
 		"Notes on cairn: the tool",
 		"Fix cairn:v2 parsing",
 		"Rename cairn:files",
+		"Rename mycairn:test",
+		"Darken the colour #1a2b3c",
 		"Fix the C# wrapper",
 	} {
 		t.Run(title, func(t *testing.T) {
