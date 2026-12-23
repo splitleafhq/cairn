@@ -94,11 +94,12 @@
 // only; an edit that does not change the title never checks it. A title that breaks the shape is a usage error that
 // lists every violation with the measured length and how to fix it: over 80 characters, counted as runes, so one
 // emoji is one character; a cairn:<id> token; or a #<digits> token. A token matches whatever its case. A title that
-// only bends the style is accepted, with one warning each on stderr and in the envelope's "warnings": a leading
-// "Name:" prefix, and a first word that may not be a verb. The verb check is a heuristic: a first word that is a
-// function word ("the", "this", "my") or ends in a noun or adjective suffix ("-tion", "-ment", "-ous") warns, and
-// no other first word does, so a verb the check does not know passes. A question word may start a research item.
-// There is no --force. The style warnings of new come before the similar-issue warnings.
+// only bends the style is accepted, with one warning on stderr and in the envelope's "warnings": for a name put before
+// the title, one or two words with a colon and a space ("Exporter: keep the last row"), or else for a first word that
+// may not be a verb. The verb check is a heuristic: a first word that is a function word ("the", "this", "my") or ends
+// in a noun or adjective suffix ("-tion", "-ment", "-ous") warns, except for verbs with such an ending ("document"),
+// and no other first word does. A question word may start a research item. There is no --force. The style warning of
+// new comes before the similar-issue warnings.
 //
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
@@ -610,6 +611,7 @@ func (c *call) exec(name string, cmd command, args []string) (output, error) {
 	}
 	c.writes = cmd.writes
 	out, err := cmd.run(c)
+	given := len(c.warnings)
 	if err == nil && c.wrote != nil {
 		c.commit(name)
 	}
@@ -617,8 +619,8 @@ func (c *call) exec(name string, cmd command, args []string) (output, error) {
 		c.unlock()
 	}
 	if err == nil && c.then != nil {
-		committed := c.warnings // the commit's warning comes last, as the package doc says
-		c.warnings = nil
+		committed := slices.Clone(c.warnings[given:]) // the commit's warning comes last, as the package doc says
+		c.warnings = c.warnings[:given]
 		c.then()
 		c.warnings = append(c.warnings, committed...)
 	}

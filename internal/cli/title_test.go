@@ -20,8 +20,11 @@ const (
 	tooLongClause    = "too long, shorten it to 80 or fewer"
 	itemIDClause     = `item reference "cairn:0p7rn": name the item in words, not its id`
 	itemNumberClause = `number "#107": name the item in words, not its number`
-	namePrefixWarn   = `title starts with "Name:": drop the prefix`
 )
+
+func prefixWarn(prefix string) string {
+	return fmt.Sprintf("title starts with the prefix %q: start with the action, and use a tag for the name", prefix)
+}
 
 func verbWarn(word string) string {
 	return fmt.Sprintf("title starts with %q, which may not be a verb: start with the action", word)
@@ -134,8 +137,8 @@ func TestTitleNotReferencesAreAccepted(t *testing.T) {
 // the exit code is 0.
 func TestTitleStyleWarnings(t *testing.T) {
 	for _, c := range []struct{ title, want string }{
-		{`Name: the export bug`, namePrefixWarn},
-		{`name: a lowercase prefix`, namePrefixWarn},
+		{`Exporter: keep the last row`, prefixWarn("Exporter:")},
+		{`Export page: keep the last row`, prefixWarn("Export page:")},
 		{`The export drops the last row`, verbWarn("The")},
 		{`Configuration of the export`, verbWarn("Configuration")},
 	} {
@@ -159,13 +162,14 @@ func TestTitleStyleWarnings(t *testing.T) {
 }
 
 // A title that breaks no rule gives no warning, and neither does a title whose first word may be a verb: a
-// question word may start a research item, and "Name" without the colon may be the action.
+// question word may start a research item, and a colon after three words or more is part of the sentence.
 func TestTitleCleanGivesNoWarning(t *testing.T) {
 	for _, title := range []string{
 		"Fix the export bug",
 		"Which model serves the export best",
-		"Name the export path",
-		"Name : not the prefix",
+		"Document the export path",
+		"Compare export formats: speed and size",
+		"Fix cmd/export:12",
 	} {
 		t.Run(title, func(t *testing.T) {
 			tr := newTracker(t)
@@ -184,7 +188,7 @@ func TestEditUnchangedTitleUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := model.Issue{ID: "7f3k", Title: "Name: an old stored title", Status: "open", Created: t0, Updated: t0}
+	old := model.Issue{ID: "7f3k", Title: "Exporter: an old stored title", Status: "open", Created: t0, Updated: t0}
 	if err := s.SaveIssue(old); err != nil {
 		t.Fatal(err)
 	}

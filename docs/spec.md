@@ -219,6 +219,7 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
 ## Rules
 An agent with only the binary learns these from `cairn help`:
 - cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.
+- A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).
 - Comment on an issue someone else owns rather than editing it: comments never conflict across branches.
 - evidence needs --source, decision quotes the owner, result says what was done.
 - To close an issue, add a result comment, then cairn edit <id> --status done.
@@ -297,10 +298,11 @@ stderr and in the JSON `warnings`. There is no `--force`.
 
 - Refused: a title over 80 characters, counted as runes, so one emoji is one character; a `cairn:<id>` token; and a
   `#<digits>` token. A token is caught whatever its case.
-- Warned: a leading `Name:` prefix, and a first word that may not be a verb. The verb check is a heuristic: a first
-  word that is a function word ("the", "this", "my") or ends in a noun or adjective suffix ("-tion", "-ment",
-  "-ous") warns, and no other first word does, so a verb the check does not know passes. A research item may start
-  with "which", "why" or "how".
+- Warned: a name put before the title, one or two words with a colon and a space (`Exporter: keep the last row`), or
+  else a first word that may not be a verb. After three words or more, a colon is part of the sentence. The verb check
+  is a heuristic: a first word that is a function word ("the", "this", "my") or ends in a noun or adjective suffix
+  ("-tion", "-ment", "-ous") warns, except for verbs with such an ending ("document"), and no other first word does. A
+  research item may start with "which", "why" or "how".
 
 The rule covers issue titles only: `milestone new` and `milestone edit` still check only that the title is not blank.
 

@@ -29,6 +29,7 @@ var helpUsage = []string{
 
 var helpRules = []string{
 	"cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.",
+	"A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).",
 	"Comment on an issue someone else owns rather than editing it: comments never conflict across branches.",
 	"evidence needs --source, decision quotes the owner, result says what was done.",
 	"To close an issue, add a result comment, then cairn edit <id> --status done.",
