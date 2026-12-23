@@ -18,7 +18,7 @@ func titleRefusal(n int, clauses ...string) string {
 
 const (
 	tooLongClause    = "too long, shorten it to 80 or fewer"
-	itemIDClause     = `item reference "cairn:0p7rn": name the item in words, not its id`
+	itemIDClause     = `item reference "cairn:7f3k5": name the item in words, not its id`
 	itemNumberClause = `number "#107": name the item in words, not its number`
 )
 
@@ -87,7 +87,7 @@ func TestTitleCountsRunes(t *testing.T) {
 // token and a #<digits> token in one title.
 func TestTitleListsEveryViolation(t *testing.T) {
 	tr := newTracker(t)
-	title := "Fix the export bug #107 via cairn:0p7rn " + strings.Repeat("x", 45)
+	title := "Fix the export bug #107 via cairn:7f3k5 " + strings.Repeat("x", 45)
 	want := titleRefusal(85, tooLongClause, itemIDClause, itemNumberClause)
 	code, out, errOut := tr.run("new", title)
 	if code != ExitUsage || out != "" || errOut != want {
@@ -104,9 +104,9 @@ func TestTitleRefusesReferences(t *testing.T) {
 	for _, c := range []struct{ title, want string }{
 		{`Fix the export bug #107`, titleRefusal(23, itemNumberClause)},
 		{`Fix the export bug, see issue#107`, titleRefusal(33, itemNumberClause)},
-		{`Fix the cairn:0p7rn export bug`, titleRefusal(30, itemIDClause)},
-		{`Fix CAIRN:0P7RN today`, titleRefusal(21,
-			`item reference "CAIRN:0P7RN": name the item in words, not its id`)},
+		{`Fix the cairn:7f3k5 export bug`, titleRefusal(30, itemIDClause)},
+		{`Fix CAIRN:7F3K5 today`, titleRefusal(21,
+			`item reference "CAIRN:7F3K5": name the item in words, not its id`)},
 	} {
 		code, out, errOut := tr.run("new", c.title)
 		if code != ExitUsage || out != "" || errOut != c.want {
@@ -121,6 +121,8 @@ func TestTitleNotReferencesAreAccepted(t *testing.T) {
 	for _, title := range []string{
 		"Fix the export bug",
 		"Notes on cairn: the tool",
+		"Fix cairn:v2 parsing",
+		"Rename cairn:files",
 		"Fix the C# wrapper",
 	} {
 		t.Run(title, func(t *testing.T) {

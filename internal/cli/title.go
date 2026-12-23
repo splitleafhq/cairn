@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/splitleafhq/cairn/internal/id"
 )
 
 // The title rule: a title is a short, imperative summary of the work (issue #107). new and edit --title check a new
@@ -29,15 +31,15 @@ var titleVerbs = []string{"augment", "comment", "condition", "document", "experi
 	"mention", "partition", "position", "question", "segment", "supplement"}
 
 // The tokens a title may not hold: an item id, as cairn:<id>, and an issue or pull request number, as #<digits>.
-// The id run is the lowercase alphabet, matched whatever the case, so a reference is caught as it was typed.
+// An id is 4 to 8 characters of id.Alphabet, matched whatever the case, so a reference is caught as it was typed.
 var (
-	cairnTokenRe  = regexp.MustCompile(`(?i)cairn:[0-9a-z]+`)
+	cairnTokenRe  = regexp.MustCompile(`(?i)cairn:[` + id.Alphabet + `]{4,8}\b`)
 	numberTokenRe = regexp.MustCompile(`#[0-9]+`)
 )
 
 // namePrefix is a name put before the title proper, as in "Exporter: keep the last row": one or two words, a colon and
 // a space. After three words or more, a colon is part of the sentence.
-var namePrefix = regexp.MustCompile(`^\s*[^\s:]+( [^\s:]+)?: `)
+var namePrefix = regexp.MustCompile(`^\s*[^\s:]+(\s+[^\s:]+)?:\s`)
 
 // checkTitle refuses a title that breaks the shape rule, listing every violation together with the measured length
 // and how to fix it, as the package comment says.

@@ -123,20 +123,18 @@ func runEdit(c *call) (output, error) {
 		return output{}, usageError("edit requires at least one change")
 	}
 	retitled := false
-	if title, ok := c.given(flagTitle); ok {
+	if title, ok := c.given(flagTitle); ok && title != i.Title {
 		if blank(title) {
 			return output{}, usageError("title must not be blank")
 		}
-		if title != i.Title {
-			if err := checkTitle(title); err != nil {
-				return output{}, err
-			}
-			for _, w := range titleWarnings(title) {
-				c.warn(w)
-			}
-			retitled = true
+		if err := checkTitle(title); err != nil {
+			return output{}, err
+		}
+		for _, w := range titleWarnings(title) {
+			c.warn(w)
 		}
 		i.Title = title
+		retitled = true
 	}
 	if body, ok := c.given(flagBody); ok {
 		i.Body = withNewline(body)
