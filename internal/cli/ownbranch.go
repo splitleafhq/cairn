@@ -240,7 +240,7 @@ func setUpOwnBranch(dir, url string) error {
 // git does, it takes a url with a ":" before any "/" for no path, and one that starts with "~" for a home folder.
 func remoteFrom(dir, url string) string {
 	first, _, _ := strings.Cut(url, "/")
-	if url == "" || filepath.IsAbs(url) || strings.HasPrefix(url, "~") || strings.Contains(first, ":") {
+	if url == "" || os.IsPathSeparator(url[0]) || url[0] == '~' || strings.Contains(first, ":") {
 		return url
 	}
 	return dir + string(filepath.Separator) + url

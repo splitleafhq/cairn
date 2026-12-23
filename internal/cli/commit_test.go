@@ -401,6 +401,9 @@ func TestCommitIgnoredFiles(t *testing.T) {
 		t.Errorf("after a removal: warnings %q, want none", c.warnings)
 	}
 
+	if runtime.GOOS == "windows" {
+		return // a file name can't have a "*" there
+	}
 	// The name of an ignored milestone is taken as it is, and does not match another file that git has.
 	tr.write("milestone", "new", "v1", "One")
 	appendTo(t, filepath.Join(tr.dir, ".git", "info", "exclude"), "v*.md\n")

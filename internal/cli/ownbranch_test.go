@@ -408,7 +408,7 @@ func TestInitOwnBranchRelativeOrigin(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), link); err != nil {
 		t.Skip("no links here:", err)
 	}
-	if got, want := remoteFrom(tr.dir, "link/../origin.git"), link+"/../origin.git"; got != want {
+	if got, want := remoteFrom(tr.dir, "link/../origin.git"), tr.dir+string(filepath.Separator)+"link/../origin.git"; got != want {
 		t.Errorf("a path through a link became %s, want %s", got, want)
 	}
 }
