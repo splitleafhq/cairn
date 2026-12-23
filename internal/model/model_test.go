@@ -461,3 +461,17 @@ func TestConfigEmbeddingsKeys(t *testing.T) {
 		t.Errorf("empty embeddings keys must be left out: %s", got)
 	}
 }
+
+// A byte that is not UTF-8 stays as it is, whether or not something else in the text is escaped.
+func TestOneLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\tb":              "a\tb",
+		"a\nb\r\x1b\u2028c": `a\nb\r\x1b\u2028c`,
+		`a\nb`:              `a\nb`,
+		"caf\u00e9 \xff\nb": "caf\u00e9 \xff" + `\nb`,
+	} {
+		if got := OneLine(in); got != want {
+			t.Errorf("OneLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

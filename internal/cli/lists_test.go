@@ -286,8 +286,8 @@ func TestOneLineEach(t *testing.T) {
 	tr := newTracker(t)
 	const title, shown = "alpha\n0000\tdone\tforged \x1b[2J\u2028end", `alpha\n0000` + "\tdone\tforged " + `\x1b[2J\u2028end`
 	id := tr.issue("new", title).ID
-	if code, _, errOut := tr.run("milestone", "new", "v1\nv2", title); code != 0 {
-		t.Fatalf("milestone new: exit %d, %q", code, errOut)
+	if code, out, errOut := tr.run("milestone", "new", "v1\nv2", title); code != 0 || out != `v1\nv2`+"\n" {
+		t.Fatalf("milestone new: exit %d, %q, %q", code, out, errOut)
 	}
 	for _, tt := range []struct {
 		args []string
@@ -309,6 +309,33 @@ func TestOneLineEach(t *testing.T) {
 	}
 	if code, _, errOut := tr.run("ls", "--a\nb"); code != 2 || errOut != `cairn: unknown flag --a\nb`+"\n" {
 		t.Errorf("unknown flag: exit %d, %q", code, errOut)
+	}
+}
+
+// A status or a tag written by hand, or a path, adds no line either.
+func TestOneLineFromFiles(t *testing.T) {
+	tr := newTracker(t)
+	s, err := store.Find(tr.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveIssue(model.Issue{ID: "7f3k", Title: "alpha", Status: "open\nforged", Tags: []string{"a\rb"},
+		Created: t0, Updated: t0}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ls"}, "7f3k\t" + `open\nforged` + "\talpha\n"},
+		{[]string{"tags"}, `a\rb` + "\t1\n"},
+		{[]string{"board"}, "backlog (0)\n\nopen (0)\n\nin-progress (0)\n\n" + `open\nforged` + " (1)\n\t7f3k\t" +
+			model.FormatTime(t0) + "\t" + `a\rb` + "\talpha\n\ndone (0, collapsed)\n"},
+		{[]string{"board", "--html", "a\nb.html"}, "wrote " + filepath.Join(tr.dir, `a\nb.html`) + "\n"},
+	} {
+		if code, out, _ := tr.run(tt.args...); code != 0 || out != tt.want {
+			t.Errorf("%q: exit %d\ngot  %q\nwant %q", tt.args, code, out, tt.want)
+		}
 	}
 }
 

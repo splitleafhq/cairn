@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/splitleafhq/cairn/internal/doc"
 	"github.com/splitleafhq/cairn/internal/id"
@@ -42,12 +43,14 @@ func OneLine(s string) string {
 		return s
 	}
 	var b strings.Builder
-	for _, r := range s {
+	for s != "" {
+		r, n := utf8.DecodeRuneInString(s)
 		if breaksLine(r) {
 			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
 		} else {
-			b.WriteRune(r)
+			b.WriteString(s[:n]) // not r: a byte that is no UTF-8 stays as it is
 		}
+		s = s[n:]
 	}
 	return b.String()
 }

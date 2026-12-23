@@ -26,9 +26,9 @@
 // stdout. A command that succeeds with warnings still exits 0, and prints each warning in both modes as one line
 // "cairn: warning: <message>" on stderr. With --json, its envelope also has "warnings": [<message>, …], in the same
 // order, and without warnings it has no "warnings" key. A command that fails prints no warnings. JSON writes <, > and &
-// as they are, not as \u003c, \u003e and \u0026. Text output writes a title, an id and every other value on a line of
-// its own as model.OneLine gives it, so a line break in one starts no new line; bodies are printed as they are, and
-// --json gives every value whole. ls and search also have "total" in their envelope, after "data", as
+// as they are, not as \u003c, \u003e and \u0026. Text output prints every line as model.OneLine
+// gives it, so a line break in a title, an id or a path starts no new line; bodies are printed as they are, and --json
+// gives every value whole. ls and search also have "total" in their envelope, after "data", as
 // --limit below says; no other command's envelope has it.
 //
 // Exit codes and error codes:
@@ -701,6 +701,11 @@ func (c *call) print(out output, jsonOn bool) error {
 	}
 	_, err := io.WriteString(c.env.Stdout, out.text)
 	return err
+}
+
+// line is one line of text output, as model.OneLine gives it, so that no value in it starts a line of its own.
+func line(format string, a ...any) string {
+	return model.OneLine(fmt.Sprintf(format, a...)) + "\n"
 }
 
 // writeJSON writes v to w as one line of JSON, with <, > and & as they are.
