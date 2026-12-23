@@ -215,7 +215,7 @@ type searchDoc struct {
 	length  int   // how many words its text has
 	counts  []int // how many times it has each term, each one in the title titleWeight times; nil when it was not read
 	matches int   // how many of the terms it has
-	score   int
+	score   int64
 }
 
 // The constants of BM25, as SQLite's FTS5 has them, and the title's weight.
@@ -270,7 +270,7 @@ func rank(docs []searchDoc, terms int) []searchDoc {
 		for _, p := range parts {
 			sum += p
 		}
-		hits[h].score = int(math.Round(sum * scoreUnit))
+		hits[h].score = int64(math.Round(sum * scoreUnit))
 	}
 	slices.SortFunc(hits, func(a, b searchDoc) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), store.CompareIssues(b.issue, a.issue))

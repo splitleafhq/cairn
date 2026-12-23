@@ -189,6 +189,11 @@ func TestSearchBestFirst(t *testing.T) {
 			{"one", "alpha beta gamma gamma gamma"}, {"two", "alpha beta beta beta gamma"}}, []int{1, 0}},
 		{"a longer text that says more above a shorter one", "alpha beta", []filed{
 			{"alpha", "alpha beta beta other"}, {"beta", "alpha beta"}}, []int{0, 1}},
+		{"a word said four times above twice in a shorter text", "alpha beta", []filed{
+			{"one", "alpha alpha alpha alpha beta"}, {"two", "alpha alpha beta"}}, []int{0, 1}},
+		{"the newest of two that differ by less than a millionth", "alpha beta", []filed{
+			{"one", strings.Repeat("alpha ", 4) + strings.Repeat("beta ", 3) + strings.Repeat("other ", 7)},
+			{"two", strings.Repeat("alpha ", 6) + strings.Repeat("beta ", 3) + strings.Repeat("other ", 9)}}, []int{1, 0}},
 		{"the newest of equals that are not alike", "alpha beta", []filed{
 			{"one", "alpha beta beta beta two three"}, {"two", "alpha beta"},
 			{"three", strings.Repeat("other ", 12)}, {"four", strings.Repeat("other ", 12)}}, []int{1, 0}},

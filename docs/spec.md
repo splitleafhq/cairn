@@ -261,7 +261,7 @@ An agent with only the binary learns these from `cairn help`:
     though each time adds less, and the shorter the issue's text is. Its rarity is log(1 + (N - n + 0.5) / (n + 0.5)),
     for N issues searched and n with the word, so even a word that every issue has adds a little.
   - A word in the issue's title counts twice.
-  - Between equal scores, the newest issue comes first.
+  - Between equal scores, compared to six decimals, the newest issue comes first.
   - The number it prints is how many of the words match, not the score.
 - `--meaning` is optional:
   - It needs `embeddings_url`, an OpenAI-compatible `/v1/embeddings` endpoint.
