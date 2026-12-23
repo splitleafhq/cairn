@@ -44,27 +44,32 @@
 // and model, once: no later write changes them, and an issue without them keeps "". comment records them the same way
 // on the comment, and retract records the actor as retracted_by; the other writes check the actor but store it nowhere.
 //
+// Write lock: writes to one tracker take turns. A write takes store.Lock before it reads the tracker and releases it
+// after its commit, so it never overwrites another write's change or meets another write in git. It waits its turn for
+// Env.LockWait, 30 seconds by default, and is then an "error" that says nothing was written. Commands that only read
+// take no lock, and what new and edit --title ask of the embeddings endpoint comes after the lock is released. On
+// Windows there is no lock: writes at the same moment run together.
+//
 // Commit on write: when the config's commit is true, a write that succeeds commits what it changed, as it is on disk:
 // its issue's folder, issues/<id>, or for milestone new and milestone edit the milestone's file, milestones/<id>.md.
 // git runs in the tracker's folder, first "git add -A -- <path>", then "git commit -m <message> -- <path>", so nothing
 // else is staged or committed, and an earlier change to the same issue that was never committed goes in too. The
 // message is "chore(cairn): <command> <id> (by <actor>)", where command is new, edit, rm, comment, retract, purge,
-// milestone new or milestone edit, and id is the issue's or the milestone's. git's own config names the author, and
-// the repository's hooks run. Each git step runs once, so two writes at the same moment can collide on git's locks.
-// When git fails (no git, no repository, another writer's lock, a hook), or config.yml cannot be read after a write
-// that did not need it, the write stands and the command still succeeds, with the warning
-// "not committed: <the error>". But when git status then shows nothing left to commit at the path, another writer
-// committed the change first, and there is no warning, unless git ignores the path itself: git status shows nothing
-// there and git add refuses it, so it still warns. Ignored files inside the path do not count. A write that fails
-// commits nothing, and init commits only as init --own-branch describes.
+// milestone new or milestone edit, and id is the issue's or the milestone's. git's own config names the author, and the
+// repository's hooks run. Each git step runs once. When git fails (no git, no repository, git's own lock, a hook), or
+// config.yml cannot be read after a write that did not need it, the write stands and the command still succeeds, with
+// the warning "not committed: <the error>". But when git status then shows nothing left to commit at the path, another
+// writer committed the change first, and there is no warning, unless git ignores the path itself: git status shows
+// nothing there and git add refuses it, so it still warns. Ignored files inside the path do not count. A write that
+// fails commits nothing, and init commits only as init --own-branch describes.
 //
-// Similar issues: after new has filed its issue, it compares the new title with the title of every other issue in
-// the tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest score
-// first, ties by id, one warning each, then, when at least one is listed, the warning "if <id> is the same work as
-// one of these: put what <id> adds on that issue as evidence, then run: cairn rm <id>" with the new issue's id, all
-// before any "not committed" warning. A score of 0 or less is not listed. The
-// issue is filed and the exit code is 0 whatever the check finds or fails to do: new has no refusal and no --force,
-// and data is the issue alone, so the warnings, which "warnings" in the envelope carries, are the list. A warning is
+// Similar issues: after new has filed and committed its issue, it compares the new title with the title of every other
+// issue in the tracker, closed ones included and archived ones left out, and warns of the nearest, at most 3, highest
+// score first, ties by id, one warning each, then, when at least one is listed, the warning "if <id> is the same work
+// as one of these: put what <id> adds on that issue as evidence, then run: cairn rm <id>" with the new issue's id, all
+// before any "not committed" warning. A score of 0 or less is not listed. The issue is filed and the exit code is 0
+// whatever the check finds or fails to do: new has no refusal and no --force, and data is the issue alone, so the
+// warnings, which "warnings" in the envelope carries, are the list. A warning is
 //
 //	similar issue <id> (<signal> <score>): <title>
 //
@@ -218,6 +223,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -232,16 +238,21 @@ import (
 )
 
 // Env is everything a command touches outside its arguments. A nil Now means time.Now, a nil Rand means
-// crypto/rand, and a nil Getenv means no environment variables.
+// crypto/rand, a nil Getenv means no environment variables, and a LockWait of 0 means defaultLockWait.
 type Env struct {
-	Version string
-	Dir     string
-	Stdout  io.Writer
-	Stderr  io.Writer
-	Getenv  func(string) string
-	Now     func() time.Time
-	Rand    io.Reader
+	Version  string
+	Dir      string
+	Stdout   io.Writer
+	Stderr   io.Writer
+	Getenv   func(string) string
+	Now      func() time.Time
+	Rand     io.Reader
+	LockWait time.Duration // how long a write waits for another one to finish
 }
+
+// defaultLockWait is far longer than a queue of writers takes, and short enough that an agent learns of a stuck one
+// before its own command is stopped.
+const defaultLockWait = 30 * time.Second
 
 // stamp is the time a write records: Env.Now, or time.Now when it is nil, in UTC and truncated to the millisecond.
 func (e Env) stamp() time.Time {
@@ -366,7 +377,10 @@ type call struct {
 	args     []string            // the positional arguments
 	values   map[string][]string // each value flag's values, in the order given
 	switches map[string]bool     // the switches given
+	writes   bool                // the command is a write, so openStore takes the write lock
+	unlock   func()              // releases the write lock, set once openStore has it
 	wrote    *write              // what a write changed, set once it has
+	then     func()              // what is left to do once the write is committed and the lock released
 	warnings []string
 	total    *int // the envelope's "total": set by ls and search only
 }
@@ -434,9 +448,25 @@ const (
 	configInHome  = ".config"
 )
 
-// openStore opens the tracker a command uses: the one store.Find reaches from Env.Dir, else, unless dirFlag was
-// given, the global tracker that the user config file names (store.Global).
+// openStore opens the tracker a command uses, as findStore finds it, and for a write takes its write lock, which exec
+// releases. A write calls it before it reads anything.
 func (c *call) openStore() (*store.Store, error) {
+	s, err := c.findStore()
+	if err != nil || !c.writes {
+		return s, err
+	}
+	wait := cmp.Or(c.env.LockWait, defaultLockWait)
+	c.unlock, err = s.Lock(wait)
+	if errors.Is(err, store.ErrLocked) {
+		return nil, fmt.Errorf("nothing was written: another write has held %s for %s; try again, and if that one is "+
+			"stuck in a git hook or a signing prompt, end the hook or the prompt first", s.Dir, wait)
+	}
+	return s, err
+}
+
+// findStore is the tracker that store.Find reaches from Env.Dir, else, unless dirFlag was given, the global tracker
+// that the user config file names (store.Global).
+func (c *call) findStore() (*store.Store, error) {
 	s, err := store.Find(c.env.Dir)
 	if !errors.Is(err, store.ErrNoTracker) || c.dirGiven {
 		return s, err
@@ -539,7 +569,8 @@ func wantsHelp(args []string) bool {
 	return false
 }
 
-// exec runs cmd, which name names, with args, and then commits what it wrote.
+// exec runs cmd, which name names, with args, commits what it wrote, releases the write lock, and then runs what is
+// left (call.then).
 func (c *call) exec(name string, cmd command, args []string) (output, error) {
 	allowed := append([]string{flagJSON}, cmd.flags...)
 	if cmd.writes {
@@ -551,9 +582,19 @@ func (c *call) exec(name string, cmd command, args []string) (output, error) {
 	if !cmd.takes(len(c.args)) {
 		return output{}, usageError(cmd.argsErr)
 	}
+	c.writes = cmd.writes
 	out, err := cmd.run(c)
 	if err == nil && c.wrote != nil {
 		c.commit(name)
+	}
+	if c.unlock != nil {
+		c.unlock()
+	}
+	if err == nil && c.then != nil {
+		committed := c.warnings // the commit's warning comes last, as the package doc says
+		c.warnings = nil
+		c.then()
+		c.warnings = append(c.warnings, committed...)
 	}
 	return out, err
 }

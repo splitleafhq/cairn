@@ -376,6 +376,30 @@ Read-only context:
 - internal/cli/similar_test.go
 - internal/model/model_test.go
 
+## Step 16: write lock
+Several agent sessions write to one tracker at the same moment. Without a lock, writes met on git's index lock and were
+left uncommitted, where only a later write to the same issue picked them up, and two edits of one issue lost one of
+them. The spec said "no lock and no queue" until that was seen in use; it was.
+- A write holds an OS file lock from before it reads the tracker until its commit is done. A lock around the git steps
+  alone, or a retry of them, keeps every commit but still loses edits.
+- `new` and `edit --title` commit and release the lock before they ask the embeddings endpoint.
+- A write gives up after 30 seconds with nothing changed. Going on without the lock would bring back the lost edits,
+  and waiting for ever would hang every session behind one stuck hook.
+- `internal/store/lock.go` holds it. Windows has none: the standard library has no file lock there, and a dependency
+  for it isn't worth one.
+
+The contract is the package comment in `internal/cli/cli.go` and the doc comment of `store.Lock`.
+
+Drafter edits:
+- internal/cli/cli.go
+- internal/cli/issues.go
+- internal/store/lock.go
+
+Read-only context:
+- docs/spec.md
+- internal/cli/lock_test.go
+- internal/store/lock_test.go
+
 ## Later, in this order
 1. `pull`, one way: GitHub issues and their comments become Cairn issues and comments.
 2. `push`.

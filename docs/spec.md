@@ -22,10 +22,31 @@ no editor, JSON on request.
   plain text, a double-quoted string, or a flow list `[a, b]`.
 - A comment is its own file, so two branches that comment on the same issue never conflict when they merge.
 - Every write replaces the whole file: it goes to a temporary file in the same folder, which is then renamed into
-  place. When two writers edit the same file at once, the last write wins. There is no lock and no queue.
+  place.
+- Writes to one tracker take turns, so when two writers change the same issue at once, both changes stay (see "Write
+  lock").
 - The temporary file's name starts with `.cairn-tmp-`, and the `.gitignore` that `cairn init` writes has the line
-  `.cairn-tmp-*`, so git never sees one, and commit on write never commits another writer's half-written file. A
-  tracker made before that line existed gets it by hand: add `.cairn-tmp-*` to `.cairn/.gitignore`.
+  `.cairn-tmp-*`, so git never sees one, and commit on write never commits another writer's half-written file. The
+  same line covers the write lock's file, `.cairn-tmp-lock`. A tracker made before that line existed gets it by hand:
+  add `.cairn-tmp-*` to `.cairn/.gitignore`.
+
+### Write lock
+- A write (`new`, `edit`, `rm`, `comment`, `retract`, `purge`, `milestone new`, `milestone edit`) holds the tracker's
+  lock from before it first reads until its commit is done. Another write to the same tracker waits for it. Reading
+  takes no lock.
+- The lock is the operating system's (`flock`) on `.cairn/.cairn-tmp-lock`. It ends with the process that holds it, so
+  a write that is killed blocks nobody, and the file that stays behind means nothing.
+- A write waits at most 30 seconds. Then it changes nothing and exits 1 with a message that says so, and the caller
+  runs it again. A wait that long means a write is stuck, most likely in a git hook or a signing prompt. `lsof
+  .cairn/.cairn-tmp-lock` names that write. End the hook or the prompt, not only the write: git would go on without
+  it, holding git's own lock.
+- `new` and `edit --title` ask the embeddings endpoint after they release the lock, so a slow one holds up nobody else.
+- A hook that the tracker's own repository runs on a commit must not run a Cairn write on that tracker: the write it
+  would wait for is the one that started it, so it fails after the 30 seconds.
+- The lock is between Cairn's writes. Git run by hand in the tracker's repository, and a Cairn from before the lock,
+  don't wait for it, and a write can still meet them.
+- On Windows there is no lock, because Go's standard library has none there: the last of two writes to the same issue
+  wins, and commit on write can leave one of two writes at the same moment uncommitted. Run writes one at a time.
 
 ## Where Cairn finds its tracker
 1. `cairn -C <dir> <command> …` runs as if Cairn started in `<dir>`, which is read from the current folder when it is
@@ -233,7 +254,7 @@ An agent with only the binary learns these from `cairn help`:
   `search` also reads bodies and comments, so run it before `new` too.
 
 ## Similar issues on new
-`new` files the issue exactly as before, then compares its title with the title of every other issue in the checkout,
+`new` files and commits the issue, then compares its title with the title of every other issue in the checkout,
 closed ones included (a repeat can be a regression) and archived ones left out. It warns of the nearest 3, highest
 score first, ties by id, and exits 0. It never refuses and has no `--force`: the reader decides. Titles alone are
 compared, because bodies and tags differ between two agents who file the same work; measured on one tracker of about
@@ -318,11 +339,9 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
 - The message is `chore(cairn): <command> <id> (by <actor>)`, for example `chore(cairn): comment 7f3k (by alice)`.
   The author is whoever git's config names, and the hooks of the repository the tracker's folder is in run: on a
   branch of its own, that is the tracker's own repository, not the code's.
-- A commit is tried once. When it fails (no git, no repository, another writer's lock, a hook), the write stands and
+- A commit is tried once. When it fails (no git, no repository, git's own lock, a hook), the write stands and
   the command succeeds with a warning, unless another writer has already committed the change. The next write to the
   same issue commits what was left.
-- Two writes at the same moment can collide on git's locks, and then one of them is left uncommitted. To commit every
-  write, run writes one at a time.
 - It commits on the branch checked out, so it suits a tracker kept in a repository of its own, or on a branch of its
   own, where it is on. In a repository that works through pull requests, with the tracker in the tree, leave it off.
 
@@ -342,5 +361,5 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
 - Cairn never pushes on its own. Pushing is the user's call.
 
 ## Not in v0
-Locks, leases or claims; scheduled jobs; a server; hiding GitHub comments that were already posted before being
+Leases or claims on issues; scheduled jobs; a server; hiding GitHub comments that were already posted before being
 retracted.
