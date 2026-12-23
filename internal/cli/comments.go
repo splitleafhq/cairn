@@ -55,6 +55,9 @@ func runComment(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
+	if n := wordCount(text); cfg.CommentMaxWords > 0 && n > cfg.CommentMaxWords {
+		c.warn(fmt.Sprintf("comment has %d words (limit %d): keep the next one shorter", n, cfg.CommentMaxWords))
+	}
 	matches := []retractedMatchJSON{}
 	for _, old := range comments {
 		if !old.Retracted() {

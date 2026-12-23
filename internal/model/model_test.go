@@ -335,6 +335,31 @@ func TestConfigOverrides(t *testing.T) {
 	}
 }
 
+// The writing rules are off when absent, and Fields writes only those that are on.
+func TestConfigWritingRules(t *testing.T) {
+	src := "---\nstatuses: [backlog, open, in-progress, done]\nclosed: [done]\narchived: [archived]\n" +
+		"tag_groups: [severity, effort, area]\nretracted_match: 0.6\nissue_format: story\nissue_max_words: 200\n" +
+		"comment_max_words: 150\n---\n"
+	f, _ := split(t, src)
+	c, err := ParseConfig(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.IssueFormat != FormatStory || c.IssueMaxWords != 200 || c.CommentMaxWords != 150 || len(c.Extra) != 0 {
+		t.Fatalf("got %+v", c)
+	}
+	if out := join(t, c.Fields(), ""); out != src {
+		t.Fatalf("got\n%s", out)
+	}
+	for _, bad := range []string{"issue_format: poem", "issue_format: [story]", "issue_max_words: many",
+		"issue_max_words: -1", "comment_max_words: 0"} {
+		f, _ := split(t, "---\n"+bad+"\n---\n")
+		if _, err := ParseConfig(f); err == nil {
+			t.Errorf("want an error for %q", bad)
+		}
+	}
+}
+
 // commit is true or false, and off when absent. Fields writes it only when it is on, so init's config.yml stays as
 // it was.
 func TestConfigCommit(t *testing.T) {

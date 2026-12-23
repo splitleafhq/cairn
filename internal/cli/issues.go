@@ -58,6 +58,9 @@ func runNew(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
+	if err := checkBody(body, cfg); err != nil {
+		return output{}, err
+	}
 	status, err := firstStatus(cfg)
 	if err != nil {
 		return output{}, err
@@ -147,6 +150,10 @@ func runEdit(c *call) (output, error) {
 		retitled = true
 	}
 	if hasBody {
+		// A body that breaks the rules already, from before them, may stay as it is written.
+		if err := checkBody(body, cfg); err != nil && checkBody(i.Body, cfg) == nil {
+			return output{}, err
+		}
 		i.Body = withNewline(body)
 	}
 	if status, ok := c.given(flagStatus); ok {

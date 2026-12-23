@@ -103,6 +103,14 @@
 // and no other first word does. A question word may start a research item. There is no --force. The style warning of
 // new comes before the similar-issue warnings.
 //
+// Writing rules: three config keys, each off when absent, ask for more of a new issue's body and of a comment. With
+// issue_format "story", a body starts with a paragraph "As …, I want …, so that …", has a list with an item under "Done
+// when", and after that a "Source" with some text; the two may be written "Source:", as a Markdown heading or in bold,
+// whatever the case. issue_max_words is the most words a body may have, and comment_max_words the most a comment
+// should, counting what is between white space. A body that breaks the first two is a usage error of new, and of edit
+// unless the body it replaces breaks them too: "issue body: <what to do>; <what to do>…". A longer comment is added,
+// with the warning "comment has <n> words (limit <N>): keep the next one shorter".
+//
 // Commands:
 //   - init: makes .cairn in Env.Dir (it does not look upward for a place to put it). It is "exists", and changes
 //     nothing, when Env.Dir already has a .cairn, with a message that says so when it holds no tracker, or when
@@ -139,11 +147,11 @@
 //     A config with no statuses is an "error". Then it warns of the nearest existing issues, as "Similar issues"
 //     above says. Text: the id and "\n". Data: the issue.
 //   - edit <id> [--title t] [--body text | --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m]
-//     [--due d]: changes only what is given, and at least one change is required. --body-file is as in new. A --title that changes the issue's title is checked
-//     by the title rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag
-//     (no duplicates), "-t" removes
-//     it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An empty
-//     --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
+//     [--due d]: changes only what is given, and at least one change is required. --body-file is as in new, and the
+//     body is checked by the writing rules above. A --title that changes the issue's title is checked by the title
+//     rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag (no duplicates),
+//     "-t" removes it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An
+//     empty --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
 //   - rm <id>: deletes the issue folder, comments included. Text: "removed <id>\n". Data: {"id": id}.
 //   - show <id> [--retracted] [--limit N]: reads any issue, closed and archived ones included. Text: the issue for a
 //     person to read, with its by, persona and model when set, then its active comments in order, each with its id,
@@ -241,7 +249,8 @@
 //     there are none.
 //   - version.
 //   - help prints a line that says what --json prints, then commandUsage, one usage line per command, then
-//     agentRules, the rules in docs/spec.md. Data: {"usage": commandUsage, "rules": agentRules}.
+//     agentRules, the rules in docs/spec.md, and those of the writing rules that are on in the tracker the command
+//     would use, if there is one it can read. Data: {"usage": commandUsage, "rules": those rules}.
 //
 // A tag is non-empty with no space, line break, ",", "[" or "]", and no white space at either end. When it has a ":",
 // the part before the first ":" must be one of the config's tag_groups. A milestone, as an id or as what an issue
@@ -561,10 +570,11 @@ func (c *call) dispatch(args []string) (output, error) {
 	if len(args) == 0 {
 		return output{}, usageError("no command given (run `cairn help`)")
 	}
-	if wantsHelp(args) || len(args) > 2 && args[0] == dirFlag && args[2] == helpCommand {
-		return runHelp(c)
-	}
+	help := wantsHelp(args) || len(args) > 2 && args[0] == dirFlag && args[2] == helpCommand
 	args, err := c.chdir(args)
+	if help {
+		return runHelp(c, err)
+	}
 	if err != nil {
 		return output{}, err
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/splitleafhq/cairn/internal/store"
@@ -10,7 +11,17 @@ func runVersion(c *call) (output, error) {
 	return output{versionJSON{Version: c.env.Version}, "cairn " + c.env.Version + "\n"}, nil
 }
 
-func runHelp(*call) (output, error) {
+// runHelp prints the help, with the writing rules of the tracker the command would use, if there is one it can read.
+// dirErr is what is wrong with the folder of dirFlag: there is no such tracker then.
+func runHelp(c *call, dirErr error) (output, error) {
+	rules := slices.Clone(agentRules)
+	if dirErr == nil {
+		if s, err := c.findStore(); err == nil {
+			if cfg, err := s.Config(); err == nil {
+				rules = append(rules, writingRules(cfg)...)
+			}
+		}
+	}
 	const indent = "\n  "
 	text := "Usage: cairn [" + dirFlag + " <dir>] <command> [args]\n" +
 		"Cairn uses the .cairn here or in a folder above. Outside one, it uses the global tracker: the .cairn in the " +
@@ -21,8 +32,8 @@ func runHelp(*call) (output, error) {
 		`"total" on ls and search; failure prints {"ok": false, "error": {"code": "…", "message": "…"}}.` + "\n" +
 		"Writes take --as (or " + actorEnv + "), --persona and --model.\n\n" +
 		"Commands:" + indent + strings.Join(commandUsage, indent) + "\n\n" +
-		"Rules:" + indent + strings.Join(agentRules, indent) + "\n"
-	return output{helpJSON{Usage: commandUsage, Rules: agentRules}, text}, nil
+		"Rules:" + indent + strings.Join(rules, indent) + "\n"
+	return output{helpJSON{Usage: commandUsage, Rules: rules}, text}, nil
 }
 
 // commandUsage is one usage line per command, in the order help prints them.
