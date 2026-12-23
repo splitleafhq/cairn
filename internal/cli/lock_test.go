@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
@@ -135,5 +136,20 @@ func TestWriteGivesUpWaiting(t *testing.T) {
 	unlock()
 	if code, _, errOut := tr.waiting(0, comment...); code != 0 || errOut != "" {
 		t.Errorf("after the lock was released: exit %d, stderr %q", code, errOut)
+	}
+}
+
+// Git cleans a repository up after a commit, by default in the background. A write returns only when the clean-up its
+// commit started is done, so it never runs beside another write's: here one is due, and no pack is left to merge.
+func TestCleanUpEndsWithTheWrite(t *testing.T) {
+	tr := commitTracker(t, "")
+	tr.git("repack", "-q", "-d")
+	tr.write("new", "alpha")
+	tr.git("repack", "-q", "-d")
+	tr.git("config", "gc.autoPackLimit", "1") // two packs are now too many, for git gc and for git maintenance
+	tr.write("new", "beta")
+	packs, err := filepath.Glob(filepath.Join(tr.dir, ".git", "objects", "pack", "*.pack"))
+	if err != nil || len(packs) != 1 {
+		t.Errorf("packs when the write returned: %q, %v; want one", packs, err)
 	}
 }
