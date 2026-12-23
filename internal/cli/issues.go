@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/splitleafhq/cairn/internal/id"
 	"github.com/splitleafhq/cairn/internal/model"
 	"github.com/splitleafhq/cairn/internal/store"
 )
@@ -212,15 +211,14 @@ func runShow(c *call) (output, error) {
 
 // showBranches is show --branches: the checkout's version of the issue when it has one, then each branch's.
 func showBranches(c *call, s *store.Store, issueID string) (output, error) {
-	if !id.Valid(issueID) { // branchIssues takes "" for every issue
-		return output{}, noIssue(store.ErrNotFound, issueID)
-	}
 	var versions []branchVersion
 	switch i, comments, err := s.LoadIssue(issueID); {
 	case err == nil:
 		versions = append(versions, branchVersion{issue: i, comments: comments})
 	case !errors.Is(err, store.ErrNotFound):
 		return output{}, err
+	case issueID == "": // which branchIssues takes for every issue
+		return output{}, noIssue(err, issueID)
 	}
 	onBranches, err := c.branchIssues(s, issueID)
 	if err != nil {
