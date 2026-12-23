@@ -16,13 +16,14 @@ const lockDirEnv = "CAIRN_TEST_LOCK_DIR"
 
 // The lock goes with the process that holds it, killed or not, so a writer that dies stops no other one.
 func TestLockEndsWithItsProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no write lock")
+	if !Locks {
+		t.Skip("no write lock on this system")
 	}
 	if dir := os.Getenv(lockDirEnv); dir != "" { // the child: takes the lock, says so, and waits to be killed
-		_, err := (&Store{Dir: dir}).Lock(time.Minute)
+		unlock, err := (&Store{Dir: dir}).Lock(time.Minute)
 		fmt.Println("lock:", err)
 		time.Sleep(time.Minute)
+		runtime.KeepAlive(unlock) // else the lock's file can be collected, and closed, before the kill
 		return
 	}
 	s := &Store{Dir: t.TempDir()}

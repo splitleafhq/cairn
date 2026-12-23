@@ -4,5 +4,8 @@ package store
 
 import "os"
 
-// flock does nothing: Go's standard library has no file lock here.
+// Locks reports whether Lock locks on this system.
+const Locks = false
+
+// flock does nothing: Go's standard library has no flock here.
 func flock(*os.File) error { return nil }

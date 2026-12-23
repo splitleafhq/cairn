@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,15 +28,23 @@ func (tr *tracker) waiting(lockWait time.Duration, args ...string) (code int, st
 	return code, out.String(), errOut.String()
 }
 
-// Writers that run at the same moment take turns: each write is committed with no warning, and no edit to an issue
-// that several of them change is lost.
+// Writers that run at the same moment take turns: each write makes its own commit with no warning, and no edit to an
+// issue that several of them change is lost.
 func TestConcurrentWrites(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no write lock")
+	if !store.Locks {
+		t.Skip("no write lock on this system")
 	}
 	const writers, edits = 8, 4
 	tr := commitTracker(t, "")
 	shared := tr.write("new", "shared")
+	commits := func() int {
+		n, err := strconv.Atoi(strings.TrimSpace(tr.git("rev-list", "--count", "HEAD")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := commits()
 	var want []string
 	var wg sync.WaitGroup
 	for w := range writers {
@@ -54,6 +63,9 @@ func TestConcurrentWrites(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	if n := commits() - before; n != writers*(1+edits) {
+		t.Errorf("%d commits for %d writes", n, writers*(1+edits))
+	}
 	if st := tr.status(); st != nil {
 		t.Errorf("left uncommitted: %q", st)
 	}
@@ -106,8 +118,8 @@ func TestEmbeddingsHoldUpNoWriter(t *testing.T) {
 // A write that has waited Env.LockWait for another one fails and changes nothing, so it can be run again. Reading
 // never waits.
 func TestWriteGivesUpWaiting(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no write lock")
+	if !store.Locks {
+		t.Skip("no write lock on this system")
 	}
 	tr := commitTracker(t, "")
 	a := tr.write("new", "a")
@@ -140,14 +152,20 @@ func TestWriteGivesUpWaiting(t *testing.T) {
 }
 
 // Git cleans a repository up after a commit, by default in the background. A write returns only when the clean-up its
-// commit started is done, so it never runs beside another write's: here one is due, and no pack is left to merge.
+// commit started is done, so it never runs beside another write's: here one is due, git's trace shows none sent to the
+// background, and no pack is left to merge.
 func TestCleanUpEndsWithTheWrite(t *testing.T) {
 	tr := commitTracker(t, "")
 	tr.git("repack", "-q", "-d")
 	tr.write("new", "alpha")
 	tr.git("repack", "-q", "-d")
 	tr.git("config", "gc.autoPackLimit", "1") // two packs are now too many, for git gc and for git maintenance
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE2_EVENT", trace)
 	tr.write("new", "beta")
+	if events, err := os.ReadFile(trace); err != nil || strings.Contains(string(events), `"--detach"`) {
+		t.Errorf("git sent the clean-up to the background: %v", err)
+	}
 	packs, err := filepath.Glob(filepath.Join(tr.dir, ".git", "objects", "pack", "*.pack"))
 	if err != nil || len(packs) != 1 {
 		t.Errorf("packs when the write returned: %q, %v; want one", packs, err)

@@ -18,7 +18,7 @@ var ErrLocked = errors.New("store: another process holds the write lock")
 // Lock waits its turn for at most wait. A writer holds it from before its first read to after its commit, so no other
 // writer changes what it read or meets it in git; reading alone needs no lock. The system releases it when the process
 // ends, however it ends. It is an advisory lock on lockFile: git run by hand, and a Cairn from before the lock, don't
-// ask for it. On a system without flock, such as Windows, it does nothing.
+// ask for it. Where Locks is false, it does nothing.
 func (s *Store) Lock(wait time.Duration) (unlock func(), err error) {
 	path := filepath.Join(s.Dir, lockFile)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, filePerm)
