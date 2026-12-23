@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // embedServer stands in for an OpenAI-compatible /v1/embeddings endpoint. It answers with the vector listed for
@@ -122,9 +125,10 @@ func (tr *tracker) filed(title string) (int, issue, []string, string) {
 	return code, e.Data, e.Warnings, errOut
 }
 
-// actionLine is the warning that follows the list, for the new issue id.
-func actionLine(id string) string {
-	return fmt.Sprintf("if %[1]s is the same work as one of these: put what %[1]s adds on that issue as evidence, then run: cairn rm %[1]s", id)
+// actionLine is the warning that follows the list, for the new issue id and the issues listed.
+func actionLine(id string, listed ...string) string {
+	return fmt.Sprintf("if %[1]s is the same work as one of the similar issues %[2]s: "+
+		"put what %[1]s adds on that issue as evidence, then run: cairn rm %[1]s", id, strings.Join(listed, ", "))
 }
 
 func similarLine(id, method string, score float64, title string) string {
@@ -168,7 +172,7 @@ func TestNewListsSimilarByMeaning(t *testing.T) {
 		similarLine(done, "title meaning", 0.96, "test-regression in export"),
 		similarLine(near, "title meaning", 0.80, "test-export loses last row"),
 		similarLine(mid, "title meaning", 0.60, "test-import page crashes"),
-		actionLine(got.ID),
+		actionLine(got.ID, done, near, mid),
 	}
 	if !reflect.DeepEqual(warnings, want) {
 		t.Fatalf("warnings\ngot  %q\nwant %q", warnings, want)
@@ -178,6 +182,26 @@ func TestNewListsSimilarByMeaning(t *testing.T) {
 	}
 	if !slices.Equal(srv.models, []string{"test-model"}) {
 		t.Errorf("models sent: %q", srv.models)
+	}
+}
+
+// The last line of new names the similar issues, for a caller that keeps only that line of both streams, as
+// new "title" 2>&1 | tail -1 does. Standard output alone is still only the id.
+func TestNewNamesSimilarIssuesLast(t *testing.T) {
+	tr := newTracker(t)
+	near := tr.seed("Export drops the last row", "")
+	far := tr.seed("the row", "")
+	var both, out bytes.Buffer
+	code := Run([]string{"new", "Export drops the final row"}, Env{Dir: tr.dir, Stdout: io.MultiWriter(&both, &out),
+		Stderr: &both, Getenv: func(k string) string { return tr.env[k] }, Now: func() time.Time { return tr.now },
+		Rand: tr.rnd})
+	id := strings.TrimSuffix(out.String(), "\n")
+	if code != 0 || tr.issue("show", id).ID != id {
+		t.Fatalf("exit %d, stdout %q, want only the new id", code, out.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(both.String(), "\n"), "\n")
+	if got, want := lines[len(lines)-1], "cairn: warning: "+actionLine(id, near, far); got != want {
+		t.Errorf("last line\ngot  %q\nwant %q", got, want)
 	}
 }
 
@@ -201,7 +225,7 @@ func TestNewListsSimilarByWords(t *testing.T) {
 		similarLine(exact, "word overlap", 0.67, "Export drops the last row"),
 		similarLine(reworded, "word overlap", 0.43, "Export loses the last row"),
 		similarLine(short, "word overlap", 0.40, "the row"),
-		actionLine(got.ID),
+		actionLine(got.ID, exact, reworded, short),
 	}
 	if !reflect.DeepEqual(warnings, want) {
 		t.Fatalf("warnings\ngot  %q\nwant %q", warnings, want)
@@ -217,7 +241,7 @@ func TestNewSimilarTiesGoByID(t *testing.T) {
 	want := []string{
 		similarLine(ids[0], "word overlap", 0.75, "test-twin title"),
 		similarLine(ids[1], "word overlap", 0.75, "test-twin title"),
-		actionLine(got.ID),
+		actionLine(got.ID, ids...),
 	}
 	if !reflect.DeepEqual(warnings, want) {
 		t.Fatalf("warnings\ngot  %q\nwant %q", warnings, want)
@@ -255,7 +279,7 @@ func TestNewFallsBackWhenEmbeddingsFail(t *testing.T) {
 			}
 			if len(warnings) != 3 || !strings.HasPrefix(warnings[0], "embeddings unavailable") ||
 				warnings[1] != similarLine(id, "word overlap", 0.67, "Export drops the last row") ||
-				warnings[2] != actionLine(got.ID) {
+				warnings[2] != actionLine(got.ID, id) {
 				t.Fatalf("warnings %q", warnings)
 			}
 		})
