@@ -532,10 +532,25 @@ func TestInitNamesALeftover(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"init"}, {"init", "--own-branch"}} {
-		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "Move it away") {
+		if code, _, errOut := tr.run(args...); code != 1 || !strings.Contains(errOut, "holds no tracker") || !strings.Contains(errOut, "Move it away") {
 			t.Errorf("%q: exit %d, %q, want an error that says to move .cairn away", args, code, errOut)
 		}
 	}
+}
+
+// Through a link to a folder in a repository, init sees the tracker that serves that folder, as the other commands do.
+func TestInitThroughALink(t *testing.T) {
+	tr := codeClone(t)
+	tr.write("init", "--own-branch")
+	pkg, link := filepath.Join(tr.dir, "pkg"), filepath.Join(t.TempDir(), "link")
+	if err := os.Mkdir(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(pkg, link); err != nil {
+		t.Skip("no links here:", err)
+	}
+	tr.at(link).wantError(1, "exists", "init")
+	noCairn(t, pkg)
 }
 
 // In a linked worktree whose main checkout's tracker can't be read, init starts no second one.

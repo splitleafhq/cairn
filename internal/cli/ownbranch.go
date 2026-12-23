@@ -48,8 +48,12 @@ const checkoutGit = ".git"
 
 // refuseSecondTracker is "exists" when dir already has a .cairn, or when store.Find from dir reaches a tracker on
 // its own branch, so that init never starts a tracker that would hide one already serving dir. When store.Find cannot
-// tell, its error stands.
+// tell, its error stands. Links in dir are resolved first, as findStore does.
 func refuseSecondTracker(dir string) error {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
 	own := filepath.Join(dir, store.DirName)
 	inWay := exists(own) // before Find, so a tracker that another init puts in place in between is not taken for a leftover
 	s, err := store.Find(dir)

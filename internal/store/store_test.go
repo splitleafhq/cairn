@@ -194,6 +194,15 @@ func TestFindSkipsALeftover(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Mkdir(filepath.Join(left, "config.yml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Find(dir); err != nil || got.Dir != left {
+		t.Errorf("with a config.yml that is a folder: got %v, %v; want %s, for the error it gives", got, err, left)
+	}
+	if err := os.Remove(filepath.Join(left, "config.yml")); err != nil {
+		t.Fatal(err)
+	}
 	// What a link in it leads to can't always be told, so it counts.
 	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(left, "issues", "89ab")); err != nil {
 		t.Skip("no links here:", err)

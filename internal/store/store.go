@@ -92,42 +92,61 @@ func Find(start string) (*Store, error) {
 	}
 }
 
-// trackerAt is the tracker in dir itself, or ErrNoTracker when dir/.cairn is missing, a file, or a leftover: a folder
-// with no config.yml, no ".git", and no file in its issues and milestones folders but ones whose names start with ".",
-// which are never an issue's, a comment's or a milestone's. Git leaves such a folder behind when it takes a tracker away
-// with its branch.
-func trackerAt(dir string) (*Store, error) {
+// cairnFolder is dir's ".cairn" folder, or ErrNoTracker when it is missing or a file. A link to nothing is an error.
+func cairnFolder(dir string) (*Store, error) {
 	s := &Store{Dir: filepath.Join(dir, DirName)}
 	if _, err := os.Lstat(s.Dir); errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNoTracker
 	}
-	fi, err := os.Stat(s.Dir) // an error for a link to nothing
+	fi, err := os.Stat(s.Dir)
 	if err != nil {
 		return nil, err
 	}
 	if !fi.IsDir() {
 		return nil, ErrNoTracker
 	}
+	return s, nil
+}
+
+// has reports whether there is anything called name in the tracker's folder.
+func (s *Store) has(name string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(s.Dir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// trackerAt is the tracker in dir itself, or ErrNoTracker when dir/.cairn is missing, a file, or a leftover: a folder
+// with no config.yml, no ".git", and no file in its issues and milestones folders but ones whose names start with ".",
+// which are never an issue's, a comment's or a milestone's. Git leaves such a folder behind when it takes a tracker away
+// with its branch.
+func trackerAt(dir string) (*Store, error) {
+	s, err := cairnFolder(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{ConfigFile, gitName} {
+		if found, err := s.has(name); found || err != nil {
+			return s, err
+		}
+	}
 	found := false
-	for _, name := range []string{ConfigFile, gitName, IssuesDir, milestonesDir} {
-		err := filepath.WalkDir(filepath.Join(s.Dir, name), func(p string, e fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) {
+	for _, name := range []string{IssuesDir, milestonesDir} {
+		err := filepath.WalkDir(filepath.Join(s.Dir, name), func(_ string, e fs.DirEntry, err error) error {
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
 				return nil
-			}
-			if err != nil {
+			case err != nil:
 				return err
-			}
-			if name == gitName || !e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			case !e.IsDir() && !strings.HasPrefix(e.Name(), "."):
 				found = true
 				return fs.SkipAll
 			}
 			return nil
 		})
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			return s, nil
+		if found || err != nil {
+			return s, err
 		}
 	}
 	return nil, ErrNoTracker
@@ -199,8 +218,12 @@ func linkedTracker(dir string) (*Store, error) {
 	if filepath.Base(common) != gitName {
 		return nil, ErrNoTracker
 	}
-	s, err := trackerAt(filepath.Dir(common))
-	if err == nil && !s.OwnBranch() {
+	s, err := cairnFolder(filepath.Dir(common))
+	if err != nil {
+		return nil, err
+	}
+	own, err := s.has(gitName)
+	if err == nil && !own {
 		return nil, ErrNoTracker
 	}
 	return s, err
@@ -229,8 +252,8 @@ func pathIn(file, prefix, base string) (string, error) {
 // OwnBranch reports whether the tracker is on a branch of its own: its folder holds a ".git" of its own, so it is a
 // git repository apart from the code's.
 func (s *Store) OwnBranch() bool {
-	_, err := os.Lstat(filepath.Join(s.Dir, gitName))
-	return err == nil
+	own, _ := s.has(gitName)
+	return own
 }
 
 // SaveConfig writes config.yml with c's fields and an empty body.
