@@ -4,11 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // codeClone is a clone, code, of a bare repository, origin.git, with one commit on main pushed, both in one temp
@@ -176,8 +181,112 @@ func TestInitOwnBranchUnfetched(t *testing.T) {
 	}
 }
 
+// Only the remote's branch cairn counts, not one whose name ends the same way.
+func TestInitOwnBranchOtherBranch(t *testing.T) {
+	tr := codeClone(t)
+	tr.git("push", "-q", "origin", "main:refs/heads/feature/refs/heads/cairn")
+	if code, out, errOut := tr.run("init", "--own-branch"); code != 0 || errOut != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// Asking the remote never prompts and never hangs: init warns and goes on. git asks for a password through
+// SSH_ASKPASS, and runs ssh from the PATH, so scripts in their places write down how they were called. A
+// GIT_SSH_COMMAND that the user has set is run as it is.
+func TestInitOwnBranchAsksQuietly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-ins are shell scripts")
+	}
+	old := originWait
+	t.Cleanup(func() { originWait = old })
+	var waited atomic.Bool
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/locked") {
+			w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+			waited.Store(true)
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	for _, c := range []struct {
+		name, url, sshCommand string
+		wait                  time.Duration
+		called, notCalled     string // what the stand-ins' log holds, and what it does not
+	}{
+		{"password", srv.URL + "/locked.git", "", old, "", "askpass"},
+		{"ssh", "ssh://test.invalid/x.git", "", old, "ssh -o BatchMode=yes", "askpass"},
+		{"own ssh command", "ssh://test.invalid/x.git", "own-ssh -v", old, "own-ssh -v", "BatchMode"},
+		{"no answer", srv.URL + "/silent.git", "", 200 * time.Millisecond, "", "askpass"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := codeClone(t)
+			bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+			for _, name := range []string{"ssh", "own-ssh", "askpass"} {
+				script := "#!/bin/sh\necho " + name + " \"$@\" >> '" + log + "'\nexit 1\n"
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("SSH_ASKPASS", filepath.Join(bin, "askpass"))
+			for _, k := range []string{"GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND"} {
+				t.Setenv(k, "")
+				os.Unsetenv(k)
+			}
+			if c.sshCommand != "" {
+				t.Setenv("GIT_SSH_COMMAND", c.sshCommand)
+			}
+			tr.git("remote", "set-url", "origin", c.url)
+			originWait = c.wait
+			code, _, errOut := tr.run("init", "--own-branch")
+			if code != 0 || !strings.HasPrefix(errOut, "cairn: warning: not checked whether origin has a branch cairn: ") {
+				t.Errorf("exit %d, stderr %q", code, errOut)
+			}
+			calls, _ := os.ReadFile(log)
+			if !strings.Contains(string(calls), c.called) || strings.Contains(string(calls), c.notCalled) {
+				t.Errorf("calls %q, want %q and not %q", calls, c.called, c.notCalled)
+			}
+			if waited.Load() {
+				t.Error("init waited for the remote")
+			}
+		})
+	}
+}
+
+// The tracker is in its place only once it is whole, so no other process writes to one that a failed setup would
+// delete: the first commit's hook finds no .cairn yet. Nothing else stays behind.
+func TestInitOwnBranchAppearsWhole(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	tr := codeClone(t)
+	template, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
+	if err := os.Mkdir(filepath.Join(template, "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hook := "#!/bin/sh\nls -d '" + filepath.Join(tr.dir, ".cairn") + "' > '" + seen + "' 2>/dev/null\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(template, "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_TEMPLATE_DIR", template)
+	tr.write("init", "--own-branch")
+	if got, err := os.ReadFile(seen); err != nil || len(got) > 0 {
+		t.Errorf("during the setup: %q, %v; want no .cairn", got, err)
+	}
+	if rest, _ := filepath.Glob(filepath.Join(tr.dir, ".cairn-*")); rest != nil {
+		t.Errorf("left behind: %q", rest)
+	}
+}
+
 // Commits in the tracker carry the identity that the code repository's own config sets, not the global one, in a new
-// tracker and in an attached one.
+// tracker and in an attached one, also when that config includes it from another file.
 func TestInitOwnBranchKeepsTheIdentity(t *testing.T) {
 	a := codeClone(t)
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
@@ -195,7 +304,12 @@ func TestInitOwnBranchKeepsTheIdentity(t *testing.T) {
 			a.git("clone", "-q", filepath.Join(filepath.Dir(a.dir), "origin.git"), b.dir)
 		}
 		tr.git("config", "user.name", "test-persona")
-		tr.git("config", "user.email", "persona@example.com")
+		if tr == b {
+			tr.git("config", "--file", "../included", "user.email", "persona@example.com")
+			tr.git("config", "include.path", "../../included")
+		} else {
+			tr.git("config", "user.email", "persona@example.com")
+		}
 		tr.write("init", "--own-branch")
 		tr.write("new", "issue"+filepath.Base(tr.dir))
 		const want = "test-persona <persona@example.com>\n"
