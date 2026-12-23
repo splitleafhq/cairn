@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/splitleafhq/cairn/internal/doc"
 	"github.com/splitleafhq/cairn/internal/id"
@@ -272,6 +274,51 @@ func (s *Store) LoadComments(issueID string) ([]model.Comment, error) {
 	return readComments(f)
 }
 
+// LoadAllComments is LoadComments for each of issueIDs, by issue id, reading several at once. An issue that is
+// ErrNotFound, as when another process removed it since it was listed, is left out.
+func (s *Store) LoadAllComments(issueIDs []string) (map[string][]model.Comment, error) {
+	read := make([][]model.Comment, len(issueIDs))
+	gone := make([]bool, len(issueIDs))
+	err := atOnce(len(issueIDs), func(n int) (err error) {
+		read[n], err = s.LoadComments(issueIDs[n])
+		if errors.Is(err, ErrNotFound) {
+			gone[n], err = true, nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	comments := make(map[string][]model.Comment, len(issueIDs))
+	for n, issueID := range issueIDs {
+		if !gone[n] {
+			comments[issueID] = read[n]
+		}
+	}
+	return comments, nil
+}
+
+// MaxReaders is how many files a list command reads at once. Nearly all of its time is the system opening small files,
+// and past 8 at once that gets little faster.
+const MaxReaders = 8
+
+// atOnce calls do for each n from 0 to count-1, at most MaxReaders at a time, and returns the error of the lowest n that
+// failed, so the same error comes back whatever order they ran in.
+func atOnce(count int, do func(n int) error) error {
+	errs := make([]error, count)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(MaxReaders, count) {
+		wg.Go(func() {
+			for n := int(next.Add(1)) - 1; n < count; n = int(next.Add(1)) - 1 {
+				errs[n] = do(n)
+			}
+		})
+	}
+	wg.Wait()
+	return cmp.Or(errs...)
+}
+
 // issueFolder is issues/<id> on disk, holding the files in it. It returns ErrNotFound when the id is not valid or the
 // folder is missing.
 func (s *Store) issueFolder(issueID string) (Folder, error) {
@@ -373,18 +420,19 @@ func (s *Store) ListIssues() ([]model.Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	var issues []model.Issue
-	for _, issueID := range issueIDs {
+	issues := make([]model.Issue, len(issueIDs))
+	err = atOnce(len(issueIDs), func(n int) (err error) {
 		// Only issue.md is read, so the folder's names are not needed.
-		issue, err := readIssue(issueID, diskFolder(s.issueDir(issueID), nil))
+		issues[n], err = readIssue(issueIDs[n], diskFolder(s.issueDir(issueIDs[n]), nil))
 		if errors.Is(err, ErrNotFound) {
-			continue
+			return nil
 		}
-		if err != nil {
-			return nil, err
-		}
-		issues = append(issues, issue)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
+	issues = slices.DeleteFunc(issues, func(i model.Issue) bool { return i.ID == "" }) // not found
 	slices.SortFunc(issues, CompareIssues)
 	return issues, nil
 }

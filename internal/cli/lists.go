@@ -103,25 +103,23 @@ func runLs(c *call) (output, error) {
 			byDue && (i.Due == "" || i.Due >= dueBefore)
 	})
 	if c.switches[flagOwed] {
-		kept := rows[:0]
+		// A branch version carries its comments; the checkout's are read only for the rows the other filters kept.
+		var issueIDs []string
 		for _, v := range rows {
-			// A branch version carries its comments; the checkout's are read one issue at a time, and only for the
-			// rows the other filters kept.
-			comments := v.comments
 			if v.branch == "" {
-				comments, err = s.LoadComments(v.issue.ID)
-				if errors.Is(err, store.ErrNotFound) {
-					continue // another process removed the issue since it was listed
-				}
-				if err != nil {
-					return output{}, err
-				}
-			}
-			if owed(comments) {
-				kept = append(kept, v)
+				issueIDs = append(issueIDs, v.issue.ID)
 			}
 		}
-		rows = kept
+		onDisk, err := s.LoadAllComments(issueIDs)
+		if err != nil {
+			return output{}, err
+		}
+		rows = slices.DeleteFunc(rows, func(v branchVersion) bool {
+			if v.branch == "" {
+				return !owed(onDisk[v.issue.ID]) // an issue that another process has removed since has none
+			}
+			return !owed(v.comments)
+		})
 	}
 	rows = keep(c, rows, limit, true)
 	data := make([]lsJSON, len(rows))
@@ -186,25 +184,26 @@ func runSearch(c *call) (output, error) {
 		return output{}, err
 	}
 	archived := c.switches[flagArchived]
+	issues = slices.DeleteFunc(issues, func(i model.Issue) bool { return hidden(cfg, i.Status, true, archived) })
+	issueIDs := make([]string, len(issues))
+	for n, i := range issues {
+		issueIDs[n] = i.ID
+	}
+	comments, err := s.LoadAllComments(issueIDs)
+	if err != nil {
+		return output{}, err
+	}
 	var hits []searchHit
-	searched := 0
 	for _, i := range issues {
-		if hidden(cfg, i.Status, true, archived) {
-			continue
-		}
-		comments, err := s.LoadComments(i.ID)
-		if errors.Is(err, store.ErrNotFound) {
+		of, ok := comments[i.ID]
+		if !ok {
 			continue // another process removed the issue since it was listed
 		}
-		if err != nil {
-			return output{}, err
-		}
-		searched++
-		if found := words.Common(query, searchText(i, comments)); len(found) > 0 {
+		if found := words.Common(query, searchText(i, of)); len(found) > 0 {
 			hits = append(hits, searchHit{issue: i, words: found})
 		}
 	}
-	rankHits(hits, searched)
+	rankHits(hits, len(comments))
 	hits = keep(c, hits, limit, false)
 	data := make([]searchJSON, len(hits))
 	var text strings.Builder
