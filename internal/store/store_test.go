@@ -79,6 +79,40 @@ func TestInit(t *testing.T) {
 	}
 }
 
+// Only one of two Inits at the same moment makes the tracker. Another process, as init --own-branch does, moves a whole
+// tracker into place just before this Init makes its first folder, or its second; this one then changes nothing.
+func TestInitLosesToAnother(t *testing.T) {
+	for _, before := range []int{1, 2} {
+		dir := t.TempDir()
+		other, err := Init(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := []byte("---\ncommit: true\n---\n")
+		if err := os.WriteFile(filepath.Join(other.Dir, ConfigFile), config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		made, old := 0, makeDir
+		makeDir = func(path string, perm fs.FileMode) error {
+			if made++; made == before {
+				os.Remove(filepath.Join(dir, DirName)) // on Unix, a rename replaces an empty folder
+				if err := os.Rename(other.Dir, filepath.Join(dir, DirName)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return old(path, perm)
+		}
+		_, err = Init(dir)
+		makeDir = old
+		if !errors.Is(err, ErrExists) {
+			t.Errorf("before folder %d: %v, want ErrExists", before, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, DirName, ConfigFile)); err != nil || string(got) != string(config) {
+			t.Errorf("before folder %d: the other's config.yml is now %q, %v", before, got, err)
+		}
+	}
+}
+
 func TestFind(t *testing.T) {
 	s := newStore(t)
 	deep := filepath.Join(filepath.Dir(s.Dir), "a", "b")

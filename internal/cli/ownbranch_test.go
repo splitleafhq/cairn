@@ -261,7 +261,8 @@ func TestInitOwnBranchAsksQuietly(t *testing.T) {
 }
 
 // The tracker is in its place only once it is whole, so no other process writes to one that a failed setup would
-// delete: the first commit's hook finds no .cairn yet. Nothing else stays behind.
+// delete: the first commit's hook finds no .cairn yet. The code repository doesn't see the folder it is made in, here
+// or in a linked worktree, and nothing else stays behind.
 func TestInitOwnBranchAppearsWhole(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the hook is a shell script")
@@ -271,14 +272,26 @@ func TestInitOwnBranchAppearsWhole(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(template, "hooks"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hook := "#!/bin/sh\nls -d '" + filepath.Join(tr.dir, ".cairn") + "' > '" + seen + "' 2>/dev/null\nexit 0\n"
+	hook := "#!/bin/sh\nunset $(git rev-parse --local-env-vars)\ncd '" + tr.dir + "'\n" +
+		"{ ls -d .cairn; git status --porcelain --untracked-files=all; } > '" + seen + "' 2>/dev/null\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(template, "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_TEMPLATE_DIR", template)
 	tr.write("init", "--own-branch")
 	if got, err := os.ReadFile(seen); err != nil || len(got) > 0 {
-		t.Errorf("during the setup: %q, %v; want no .cairn", got, err)
+		t.Errorf("during the setup: %q, %v; want no .cairn and nothing for git to add", got, err)
+	}
+	tr.git("worktree", "add", "-q", "-b", "linked", "../linked")
+	left := filepath.Join(filepath.Dir(tr.dir), "linked", ".cairn-tmp-init-1", ".cairn")
+	if err := os.MkdirAll(left, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "config.yml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := tr.git("-C", "../linked", "status", "--porcelain", "--untracked-files=all"); st != "" {
+		t.Errorf("a linked worktree's git sees %q", st)
 	}
 	if rest, _ := filepath.Glob(filepath.Join(tr.dir, ".cairn-*")); rest != nil {
 		t.Errorf("left behind: %q", rest)
