@@ -164,6 +164,15 @@ func TestSearchBestFirst(t *testing.T) {
 			{"one", "page"}, {"two", "The portal is slow."}, {"three", "page"}, {"four", "page"}}, []int{1, 3, 2, 0}},
 		{"a word in the title", "portal", []filed{
 			{"portal", ""}, {"two", "Unlike the portal, this works."}}, []int{0, 1}},
+		{"a word the issue says more than once", "portal", []filed{
+			{"one", "The portal is slow, so the portal needs a cache."},
+			{"two", "The page is slow, so the portal needs a cache."}}, []int{0, 1}},
+		{"a word in a short issue", "portal", []filed{
+			{"one", "The portal is slow."},
+			{"two", "The page is slow on a phone, and among much else the text also names the portal."}}, []int{0, 1}},
+		{"a rare word above a common one said many times", "portal page", []filed{
+			{"one", "The portal is slow."}, {"two", "page page page page page page"},
+			{"three", "page"}, {"four", "page"}, {"five", "page"}}, []int{0, 1, 4, 3, 2}},
 		{"a match above a long issue with one of the words", "phone view of jobs", []filed{
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
