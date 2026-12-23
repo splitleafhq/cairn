@@ -168,6 +168,10 @@ func TestSearchBestFirst(t *testing.T) {
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
 		{"the newest of equals", "portal", []filed{{"portal a", ""}, {"portal b", ""}}, []int{1, 0}},
+		// Added up as floating-point numbers, in the order the texts have the words, these two scores differ.
+		{"the newest of equals that say it in another order", "alpha beta gamma", []filed{
+			{"one", "alpha beta gamma"}, {"two", "alpha gamma beta"},
+			{"three", "gamma"}, {"four", "gamma"}, {"five", "gamma"}, {"six", "gamma"}}, []int{1, 0, 5, 4, 3, 2}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tr := newTracker(t)
