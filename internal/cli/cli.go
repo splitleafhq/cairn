@@ -8,8 +8,8 @@
 // any arguments, and "--help" or "-h" anywhere before "--" (even as a flag's value, and after any command), run help.
 // "--version" means version. search --meaning, which a later step builds, is a usage error until then. So are
 // --retracted anywhere but show, --branches anywhere but ls and show, --own-branch anywhere but init, --closed
-// and --owed anywhere but ls, --archived, --limit and --all anywhere but ls and search, and --html, which takes a
-// value, anywhere but board.
+// and --owed anywhere but ls, --archived and --all anywhere but ls and search, --limit anywhere but those and show, and
+// --html, which takes a value, anywhere but board.
 //
 // Tracker: "-C <dir>" as the first two arguments runs the command as if Env.Dir were dir, after Env.Dir when it is
 // relative, with its links resolved before any ".." in it; a dir that is missing or not a folder is an "error", and a
@@ -145,11 +145,15 @@
 //     it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An empty
 //     --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
 //   - rm <id>: deletes the issue folder, comments included. Text: "removed <id>\n". Data: {"id": id}.
-//   - show <id> [--retracted]: reads any issue, closed and archived ones included. Text: the issue for a person to
-//     read, with its by, persona and model when set, then its active comments in order, each with its id, kind, by,
-//     persona and model when set, at, source when set, and body. --retracted adds the retracted comments in their
-//     places, each marked "retracted" with its retracted_by, retracted_at, reason and disproved_by. Data: the issue
-//     plus "comments", its active comments in order (all of them with --retracted), a list never null.
+//   - show <id> [--retracted] [--limit N]: reads any issue, closed and archived ones included. Text: the issue for a
+//     person to read, with its by, persona and model when set, then its active comments in order, each with its id,
+//     kind, by, persona and model when set, at, source when set, and body. --retracted adds the retracted comments in
+//     their places, each marked "retracted" with its retracted_by, retracted_at, reason and disproved_by. Data: the
+//     issue plus "comments", its active comments in order (all of them with --retracted), a list never null. --limit N,
+//     read as ls reads it, keeps the newest N of those comments; when that leaves some out, the command warns "<shown>
+//     of <all> comments shown; leave out --limit for all".
+//   - show <id> <comment>: one comment, retracted or not. Text: the comment as show <id> prints it. Data: the comment.
+//     Any of show's flags is a usage error with it, and a comment that does not exist is not_found.
 //   - ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD]: lists
 //     issues in store order. Every filter given must match; --due-before keeps issues with a due date before d, and
 //     --owed keeps issues whose latest active decision comment has no active result comment with a later at. Without
@@ -165,11 +169,12 @@
 //   - ls --branches: the checkout's rows, then the branch versions, all through the same filters, with the
 //     checkout's config. Text: a branch version's line is "<id>\t<status>\t<title>\t<branch>\n". Data: every item
 //     also has "branch" ("" for the checkout).
-//   - show <id> --branches: the checkout's version of the issue, then each branch version of it, by branch;
-//     not_found when there is none. It reads only that issue from each branch, so its warnings are about that issue.
-//     --retracted applies to each version. Text: each version as show prints it, a branch version after a line
-//     "=== branch <name> ===", with a blank line before every version but the first. Data: a list of show's data,
-//     each with "branch" ("" for the checkout), a list even when there is one version.
+//   - show <id> --branches: the checkout's version of the issue, then each branch version of it, by branch; not_found
+//     when there is none. It reads only that issue from each branch, so its warnings are about that issue. --retracted
+//     and --limit apply to each version, and a branch's warning starts "branch <name>: ". Text: each version as show
+//     prints it, a branch version after a line "=== branch <name> ===", with a blank line before every version but the
+//     first. Data: a list of show's data, each with "branch" ("" for the checkout), a list even when there is one
+//     version.
 //   - comment <id> --kind evidence|decision|result [--source s] ("text" | --body-file <file>): adds a comment with a new
 //     id, by, persona and model from the actor flags, and at set to Env.Now as in new. The text comes as an argument
 //     or with --body-file, as in new; both or neither is a usage error. It must not be blank, and gets a trailing
@@ -386,8 +391,8 @@ var commands = map[string]command{
 	"edit": {flags: []string{flagTitle, flagBody, flagBodyFile, flagStatus, flagTag, flagMilestone, flagDue}, writes: true,
 		args: 1, argsErr: "edit requires exactly one issue id", run: runEdit},
 	"rm": {writes: true, args: 1, argsErr: "rm requires exactly one issue id", run: runRm},
-	"show": {flags: []string{flagRetracted, flagBranches},
-		args: 1, argsErr: "show requires exactly one issue id", run: runShow},
+	"show": {flags: []string{flagRetracted, flagBranches, flagLimit},
+		args: oneOrMore, argsErr: showArgs, run: runShow},
 	"ls": {flags: []string{flagStatus, flagClosed, flagArchived, flagOwed, flagTag, flagMilestone, flagDueBefore,
 		flagBranches, flagLimit, flagAll},
 		argsErr: "ls takes no positional arguments", run: runLs},

@@ -20,8 +20,12 @@ import (
 // defaultLimit is how many rows ls and search print when neither --limit nor --all is given.
 const defaultLimit = 30
 
-// limit is how many rows ls and search keep, as the package doc describes, or 0 with --all, for every row.
-func (c *call) limit() (int, error) {
+// allRows is how ls and search say to get every row (call.limit).
+const allRows = "use --all for every row"
+
+// limit is how many rows ls and search keep, as the package doc describes, or 0 with --all, for every row. The error
+// for a number too large ends with forAll, which says how to get everything.
+func (c *call) limit(forAll string) (int, error) {
 	v, given := c.given(flagLimit)
 	switch {
 	case given && c.switches[flagAll]:
@@ -33,7 +37,7 @@ func (c *call) limit() (int, error) {
 	}
 	n, err := strconv.Atoi(v)
 	if errors.Is(err, strconv.ErrRange) && n > 0 {
-		return 0, usageError(fmt.Sprintf("--limit %s is too large: use --all for every row", v))
+		return 0, usageError(fmt.Sprintf("--limit %s is too large: %s", v, forAll))
 	}
 	if err != nil || n < 1 {
 		return 0, usageError(fmt.Sprintf("--limit must be a whole number of 1 or more, not %q", v))
@@ -58,7 +62,7 @@ func keep[T any](c *call, rows []T, limit int, fromEnd bool) []T {
 }
 
 func runLs(c *call) (output, error) {
-	limit, err := c.limit()
+	limit, err := c.limit(allRows)
 	if err != nil {
 		return output{}, err
 	}
@@ -170,7 +174,7 @@ func runSearch(c *call) (output, error) {
 	if len(words.Split(query)) == 0 {
 		return output{}, usageError("search query has no words")
 	}
-	limit, err := c.limit()
+	limit, err := c.limit(allRows)
 	if err != nil {
 		return output{}, err
 	}

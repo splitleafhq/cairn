@@ -181,7 +181,7 @@ counts issues as archived only once its `statuses` list `archived`.
 | Add | `cairn new "title" [--body text \| --body-file <file>] [--tag t]... [--milestone m] [--due d]` |
 | Edit | `cairn edit <id> [--title t] [--body text \| --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]` |
 | Delete | `cairn rm <id>` |
-| Read | `cairn show <id> [--retracted] [--branches]` |
+| Read | `cairn show <id> [<comment> \| [--retracted] [--branches] [--limit N]]` |
 | Comment | `cairn comment <id> --kind evidence\|decision\|result [--source s] ("text" \| --body-file <file>)` |
 | Retract | `cairn retract <id> <comment> --reason "…" [--disproved-by <comment>]` |
 | Purge | `cairn purge <id> <comment>` |
@@ -256,6 +256,8 @@ An agent with only the binary learns these from `cairn help`:
   decision that needs nothing built gets a result that says so, and so does a parked issue, naming what brings it back.
 - `retract` keeps the comment where it is and adds the retracted fields.
 - `show` leaves retracted comments out, in text and in `--json`. `show --retracted` includes them, marked.
+- `show --limit N` prints the issue with its newest N comments, and when that leaves some out it warns `5 of 41 comments
+  shown; leave out --limit for all`. `show <id> <comment>` prints that comment alone, retracted or not.
 - A new comment whose word-overlap score (below) with a retracted comment on the same issue reaches `retracted_match`
   is still added, with a warning that names the retracted comment and its reason. With `--json` its data lists them
   as `retracted_matches`.

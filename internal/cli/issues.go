@@ -202,25 +202,47 @@ func runRm(c *call) (output, error) {
 	return output{rmJSON{ID: issueID}, "removed " + issueID + "\n"}, nil
 }
 
+// showArgs is show's usage error for any other arguments.
+const showArgs = "show requires exactly one issue id, or one issue id and one comment id with no other flag"
+
 func runShow(c *call) (output, error) {
 	issueID := c.args[0]
+	oneComment := len(c.args) == 2
+	if len(c.args) > 2 || oneComment && (c.anyGiven(flagLimit) || c.switches[flagRetracted] || c.switches[flagBranches]) {
+		return output{}, usageError(showArgs)
+	}
+	limit := 0
+	if c.anyGiven(flagLimit) {
+		var err error
+		if limit, err = c.limit("leave it out for every comment"); err != nil {
+			return output{}, err
+		}
+	}
 	s, err := c.openStore()
 	if err != nil {
 		return output{}, err
 	}
 	if c.switches[flagBranches] {
-		return showBranches(c, s, issueID)
+		return showBranches(c, s, issueID, limit)
 	}
 	i, comments, err := s.LoadIssue(issueID)
 	if err != nil {
 		return output{}, noIssue(err, issueID)
 	}
-	comments = c.visible(comments)
+	if oneComment {
+		n := indexOf(comments, c.args[1])
+		if n < 0 {
+			return output{}, noComment(c.args[1], issueID)
+		}
+		return output{commentData(comments[n]), commentText(comments[n])}, nil
+	}
+	comments = c.visible(comments, limit, "")
 	return output{showData(i, comments), showText(i, comments)}, nil
 }
 
-// showBranches is show --branches: the checkout's version of the issue when it has one, then each branch's.
-func showBranches(c *call, s *store.Store, issueID string) (output, error) {
+// showBranches is show --branches: the checkout's version of the issue when it has one, then each branch's, each with
+// its newest limit comments (visible).
+func showBranches(c *call, s *store.Store, issueID string, limit int) (output, error) {
 	var versions []branchVersion
 	switch i, comments, err := s.LoadIssue(issueID); {
 	case err == nil:
@@ -241,7 +263,7 @@ func showBranches(c *call, s *store.Store, issueID string) (output, error) {
 	data := make([]showBranchJSON, len(versions))
 	var text strings.Builder
 	for n, v := range versions {
-		comments := c.visible(v.comments)
+		comments := c.visible(v.comments, limit, v.branch)
 		data[n] = showBranchJSON{showData(v.issue, comments), v.branch}
 		if n > 0 {
 			text.WriteString("\n")
@@ -254,12 +276,21 @@ func showBranches(c *call, s *store.Store, issueID string) (output, error) {
 	return output{data, text.String()}, nil
 }
 
-// visible is the comments show prints: the active ones, or all of them with --retracted.
-func (c *call) visible(comments []model.Comment) []model.Comment {
-	if c.switches[flagRetracted] {
+// visible is the comments show prints: the active ones, or all of them with --retracted, and of those the newest limit
+// unless limit is 0. When that leaves some out it warns, and names the branch they are on unless that is "".
+func (c *call) visible(comments []model.Comment, limit int, branch string) []model.Comment {
+	if !c.switches[flagRetracted] {
+		comments = slices.DeleteFunc(comments, model.Comment.Retracted)
+	}
+	total := len(comments)
+	if limit == 0 || total <= limit {
 		return comments
 	}
-	return slices.DeleteFunc(comments, model.Comment.Retracted)
+	if branch != "" {
+		branch = "branch " + branch + ": "
+	}
+	c.warn(fmt.Sprintf("%s%d of %d comments shown; leave out --%s for all", branch, limit, total, flagLimit))
+	return comments[total-limit:]
 }
 
 // showText is the issue and its comments for a person to read.
@@ -288,26 +319,39 @@ func showText(i model.Issue, comments []model.Comment) string {
 		b.WriteString("\n" + i.Body)
 	}
 	for _, cm := range comments {
-		mark := ""
-		if cm.Retracted() {
-			mark = " [retracted]"
+		b.WriteString("\n" + commentText(cm))
+	}
+	return b.String()
+}
+
+// commentText is a comment for a person to read.
+func commentText(cm model.Comment) string {
+	var b strings.Builder
+	field := func(key, value string) { b.WriteString(line("%s: %s", key, value)) }
+	optField := func(key, value string) {
+		if value != "" {
+			field(key, value)
 		}
-		fmt.Fprintf(&b, "\n--- %s%s ---\n", cm.ID, mark)
-		field("kind", cm.Kind)
-		field("by", cm.By)
-		optField("persona", cm.Persona)
-		optField("model", cm.Model)
-		field("at", model.FormatTime(cm.At))
-		optField("source", cm.Source)
-		if cm.Retracted() {
-			field("retracted_by", cm.RetractedBy)
-			field("retracted_at", model.FormatTime(cm.RetractedAt))
-			field("retracted_reason", cm.RetractedReason)
-			optField("disproved_by", cm.DisprovedBy)
-		}
-		if cm.Body != "" {
-			b.WriteString("\n" + cm.Body)
-		}
+	}
+	mark := ""
+	if cm.Retracted() {
+		mark = " [retracted]"
+	}
+	fmt.Fprintf(&b, "--- %s%s ---\n", cm.ID, mark)
+	field("kind", cm.Kind)
+	field("by", cm.By)
+	optField("persona", cm.Persona)
+	optField("model", cm.Model)
+	field("at", model.FormatTime(cm.At))
+	optField("source", cm.Source)
+	if cm.Retracted() {
+		field("retracted_by", cm.RetractedBy)
+		field("retracted_at", model.FormatTime(cm.RetractedAt))
+		field("retracted_reason", cm.RetractedReason)
+		optField("disproved_by", cm.DisprovedBy)
+	}
+	if cm.Body != "" {
+		b.WriteString("\n" + cm.Body)
 	}
 	return b.String()
 }
