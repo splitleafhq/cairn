@@ -164,11 +164,48 @@ func TestSearchBestFirst(t *testing.T) {
 			{"one", "page"}, {"two", "The portal is slow."}, {"three", "page"}, {"four", "page"}}, []int{1, 3, 2, 0}},
 		{"a word in the title", "portal", []filed{
 			{"portal", ""}, {"two", "Unlike the portal, this works."}}, []int{0, 1}},
+		{"a word the issue says more than once", "portal", []filed{
+			{"one", "The portal is slow, so the portal needs a cache."},
+			{"two", "The page is slow, so the portal needs a cache."}}, []int{0, 1}},
+		{"a word in a short issue", "portal", []filed{
+			{"one", "The portal is slow."},
+			{"two", "The page is slow on a phone, and among much else the text also names the portal."}}, []int{0, 1}},
+		{"a rare word above a common one said many times", "portal page", []filed{
+			{"one", "The portal is slow."}, {"two", "page page page page page page"},
+			{"three", "page"}, {"four", "page"}, {"five", "page"}}, []int{0, 1, 4, 3, 2}},
+		// Each of the next cases comes out in another order with one of BM25's constants or its rarity changed.
+		{"a title alone above a title and a body", "portal", []filed{{"portal", ""}, {"portal", "portal"}}, []int{0, 1}},
+		{"a word twice in a title counts twice each time", "portal", []filed{
+			{"portal portal", "is slow"}, {"two", "portal portal portal"}}, []int{0, 1}},
+		{"a title counts twice, not more", "portal", []filed{
+			{"portal", "the is slow"}, {"two", "portal portal"}}, []int{1, 0}},
+		{"two words once above one word twice", "portal page", []filed{
+			{"one", "portal page"}, {"two", "portal portal"}, {"three", "page"}, {"four", "page"}}, []int{0, 1, 3, 2}},
+		{"a rare word in a longer text above a common one twice", "portal page", []filed{
+			{"one", "page page"}, {"two", "portal the is"}, {"three", "page"}}, []int{1, 0, 2}},
+		{"an issue without words counts among those searched", "portal", []filed{
+			{"one", "portal"}, {"two", "portal portal is slow"}, {"!!!", ""}}, []int{0, 1}},
+		{"the newest of equals that say equally rare words as often, but not the same ones", "alpha beta gamma", []filed{
+			{"one", "alpha beta gamma gamma gamma"}, {"two", "alpha beta beta beta gamma"}}, []int{1, 0}},
+		{"a longer text that says more above a shorter one", "alpha beta", []filed{
+			{"alpha", "alpha beta beta other"}, {"beta", "alpha beta"}}, []int{0, 1}},
+		{"a word said four times above twice in a shorter text", "alpha beta", []filed{
+			{"one", "alpha alpha alpha alpha beta"}, {"two", "alpha alpha beta"}}, []int{0, 1}},
+		{"a rare word in a long text above a less rare one twice", "alpha beta", []filed{
+			{"one", "alpha other other other other"}, {"two", "beta beta"}, {"three", "beta"}}, []int{0, 1, 2}},
+		{"the better of two that differ by three millionths", "alpha beta", []filed{
+			{"one", strings.Repeat("alpha ", 3) + "beta" + strings.Repeat(" other", 6)},
+			{"two", strings.Repeat("alpha ", 4) + "beta" + strings.Repeat(" other", 7)}}, []int{0, 1}},
+		{"the newest of two that differ by less than a millionth", "alpha beta", []filed{
+			{"one", strings.Repeat("alpha ", 4) + strings.Repeat("beta ", 3) + strings.Repeat("other ", 7)},
+			{"two", strings.Repeat("alpha ", 6) + strings.Repeat("beta ", 3) + strings.Repeat("other ", 9)}}, []int{1, 0}},
+		{"the newest of equals that are not alike", "alpha beta", []filed{
+			{"one", "alpha beta beta beta two three"}, {"two", "alpha beta"},
+			{"three", strings.Repeat("other ", 12)}, {"four", strings.Repeat("other ", 12)}}, []int{1, 0}},
 		{"a match above a long issue with one of the words", "phone view of jobs", []filed{
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
 		{"the newest of equals", "portal", []filed{{"portal a", ""}, {"portal b", ""}}, []int{1, 0}},
-		// Added up as floating-point numbers, in the order the texts have the words, these two scores differ.
 		{"the newest of equals that say it in another order", "alpha beta gamma", []filed{
 			{"one", "alpha beta gamma"}, {"two", "alpha gamma beta"},
 			{"three", "gamma"}, {"four", "gamma"}, {"five", "gamma"}, {"six", "gamma"}}, []int{1, 0, 5, 4, 3, 2}},
