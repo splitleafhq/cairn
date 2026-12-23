@@ -351,7 +351,11 @@ func (s *Store) SaveIssue(i model.Issue) error {
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return err
 	}
-	return writeDoc(filepath.Join(dir, issueFile), i.Fields(), i.Body)
+	if err := writeDoc(filepath.Join(dir, issueFile), i.Fields(), i.Body); err != nil {
+		os.Remove(dir) // removes only an empty folder, the one a new issue has just got
+		return err
+	}
+	return nil
 }
 
 // SaveComment writes issues/<issueID>/<c.ID>.md. It returns ErrNotFound when the issue does not exist.

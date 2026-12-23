@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/splitleafhq/cairn/internal/model"
 	"github.com/splitleafhq/cairn/internal/store"
@@ -288,10 +289,10 @@ func showText(i model.Issue, comments []model.Comment) string {
 	return b.String()
 }
 
-// Tag syntax: tagForbidden are the characters no tag may hold, tagGroupSep ends a tag's group, and an edit's
+// Tag syntax: tagForbidden are the characters besides white space that no tag may hold, tagGroupSep ends a tag's group, and an edit's
 // --tag adds a tag (with or without tagAdd) or removes it (tagRemove).
 const (
-	tagForbidden = " ,[]"
+	tagForbidden = ",[]"
 	tagGroupSep  = ":"
 	tagAdd       = "+"
 	tagRemove    = "-"
@@ -319,7 +320,7 @@ func checkTag(t string, cfg model.Config) error {
 	if t == "" {
 		return usageError("tag must not be empty")
 	}
-	if strings.ContainsAny(t, tagForbidden) {
+	if strings.ContainsAny(t, tagForbidden) || strings.ContainsFunc(t, unicode.IsSpace) {
 		return usageError(fmt.Sprintf("tag %q contains an invalid character", t))
 	}
 	if group, _, ok := strings.Cut(t, tagGroupSep); ok && !slices.Contains(cfg.TagGroups, group) {
