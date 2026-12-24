@@ -396,7 +396,7 @@ func firstStatus(cfg model.Config) (string, error) {
 
 func checkStatus(status string, cfg model.Config) error {
 	if !slices.Contains(cfg.Statuses, status) {
-		return usageError(fmt.Sprintf("status %q is not valid", status))
+		return usageError(fmt.Sprintf("status %q is not one of: %s", status, strings.Join(cfg.Statuses, ", ")))
 	}
 	return nil
 }

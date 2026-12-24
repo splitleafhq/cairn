@@ -52,7 +52,7 @@ func TestHelpText(t *testing.T) {
 		"-C <dir> runs as if started in <dir>, and never uses the global tracker.\n" +
 		"Every command takes --json: success prints {\"ok\": true, \"data\": …}, plus \"warnings\" when there are any and " +
 		"\"total\" on ls and search; failure prints {\"ok\": false, \"error\": {\"code\": \"…\", \"message\": \"…\"}}.\n" +
-		"Writes take --as (or CAIRN_ACTOR), --persona and --model.\n\n" +
+		"Writes need your name: --as <name>, or CAIRN_ACTOR. They also take --persona and --model.\n\n" +
 		"Commands:\n  " + strings.Join(helpUsage, "\n  ") + "\n\n" +
 		"Rules:\n  " + strings.Join(helpRules(t), "\n  ") + "\n"
 	for _, args := range [][]string{{"help"}, {"--help"}, {"-h"}} {

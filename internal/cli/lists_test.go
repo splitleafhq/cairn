@@ -324,7 +324,7 @@ func TestOneLineEach(t *testing.T) {
 	if lines := warningLines(t, errOut); len(lines) != 2 || !strings.HasSuffix(lines[0], shown) {
 		t.Errorf("new: warnings %q, want the similar issue's title as %q", lines, shown)
 	}
-	if code, _, errOut := tr.run("ls", "--a\nb"); code != 2 || errOut != `cairn: unknown flag --a\nb`+"\n" {
+	if code, _, errOut := tr.run("ls", "--a\nb"); code != 2 || errOut != `cairn: unknown flag "--a\nb"`+" (run `cairn help`)\n" {
 		t.Errorf("unknown flag: exit %d, %q", code, errOut)
 	}
 }

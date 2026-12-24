@@ -17,7 +17,7 @@ func TestJSONWritesCharactersAsIs(t *testing.T) {
 	}{
 		{[]string{"help", "--json"}, "cairn edit <id> --status done"},
 		{[]string{"show", id, "--json"}, `"a < b && c > d\n"`},
-		{[]string{"nosuch<&>", "--json"}, `unknown command \"nosuch<&>\"`},
+		{[]string{"nosuch<&>", "--json"}, `unknown command \"nosuch<&>\" (run ` + "`cairn help`" + `)`},
 	} {
 		_, out, _ := tr.run(c.args...)
 		if !strings.Contains(out, c.want) || strings.Contains(out, `\u00`) {

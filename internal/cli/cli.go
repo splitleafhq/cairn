@@ -604,7 +604,7 @@ func (c *call) dispatch(args []string) (output, error) {
 	}
 	cmd, ok := commands[name]
 	if !ok {
-		return output{}, usageError(fmt.Sprintf("unknown command %q", name))
+		return output{}, usageError(fmt.Sprintf("unknown command %q (run `cairn help`)", name))
 	}
 	return c.exec(name, cmd, args)
 }
@@ -689,7 +689,7 @@ func (c *call) parse(args, allowed []string) error {
 		name, inline, hasInline := strings.Cut(name, "=")
 		switch {
 		case !slices.Contains(allowed, name):
-			return usageError(fmt.Sprintf("unknown flag --%s", name))
+			return usageError(fmt.Sprintf("unknown flag %q (run `cairn help`)", flagPrefix+name))
 		case switches[name] && hasInline:
 			return usageError(fmt.Sprintf("flag --%s does not take a value", name))
 		case switches[name]:
