@@ -1,4 +1,4 @@
-// Package cli runs cairn's commands. It never prompts and never opens an editor.
+// Package cli runs cairn's commands. It has no prompts of its own and never opens an editor.
 //
 // Arguments: flags start with "--" and take "--name value" or "--name=value"; --json, --retracted, --branches,
 // --own-branch, --closed, --archived, --owed and --all take no value. Flags and positional arguments can come in any
@@ -147,11 +147,12 @@
 //     A config with no statuses is an "error". Then it warns of the nearest existing issues, as "Similar issues"
 //     above says. Text: the id and "\n". Data: the issue.
 //   - edit <id> [--title t] [--body text | --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m]
-//     [--due d]: changes only what is given, and at least one change is required. --body-file is as in new, and the
-//     body is checked by the writing rules above. A --title that changes the issue's title is checked by the title
-//     rule, as "Title rule" above says; one the issue already holds is not. "+t" or "t" adds a tag (no duplicates),
-//     "-t" removes it; a removed tag only has to be non-empty, so a tag whose group left the config can still go. An
-//     empty --milestone or --due clears it. updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
+//     [--due d]: changes only what is given, and at least one change is required. --body-file is as in new, but a
+//     blank text from it is a usage error; --body "" clears the body. The body is checked by the writing
+//     rules above. A --title that changes the issue's title is checked by the title rule, as "Title rule" above says;
+//     one the issue already holds is not. "+t" or "t" adds a tag (no duplicates), "-t" removes it; a removed tag only
+//     has to be non-empty, so a tag whose group left the config can still go. An empty --milestone or --due clears it.
+//     updated becomes Env.Now as in new. Text: the id and "\n". Data: the issue.
 //   - rm <id>: deletes the issue folder, comments included. Text: "removed <id>\n". Data: {"id": id}.
 //   - show <id> [--retracted] [--limit N]: reads any issue, closed and archived ones included. Text: the issue for a
 //     person to read, with its by, persona and model when set, then its active comments in order, each with its id,

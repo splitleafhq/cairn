@@ -55,6 +55,7 @@ func TestBodyFileRefused(t *testing.T) {
 		{"new", "Add a second one", "--body", "a", "--body-file", "blank.md"},
 		{"new", "Add a second one", "--body-file", ""},
 		{"edit", id, "--body", "a", "--body-file", "blank.md"},
+		{"edit", id, "--body-file", "blank.md"}, // what a failed command before a pipe gives
 		{"comment", id, "a", "--kind", "result", "--body-file", "blank.md"},
 		{"comment", id, "--kind", "result", "--body-file", "blank.md"},
 		{"comment", id, "--kind", "result"},
@@ -72,6 +73,10 @@ func TestBodyFileRefused(t *testing.T) {
 	}
 	if got := tr.issue("show", id); got.Body != "first\n" {
 		t.Errorf("a refused edit left the body %q", got.Body)
+	}
+	tr.write("edit", id, "--body", "")
+	if got := tr.issue("show", id); got.Body != "" {
+		t.Errorf("--body \"\" left the body %q", got.Body)
 	}
 	if got := tr.list("ls"); len(got) != 1 {
 		t.Errorf("a refused new added an issue: %v", got)

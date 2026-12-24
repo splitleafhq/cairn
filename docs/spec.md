@@ -3,8 +3,8 @@
 Cairn is an issue tracker for coding agents first and people second. Issues live as markdown files in a `.cairn/`
 folder inside the repository they belong to, committed with the code or on a branch of their own (below), or in one
 global tracker for work outside any repository's tracker. One `cairn`
-command, installed once per machine, reads and writes them. An agent can do everything without a person: no prompts,
-no editor, JSON on request.
+command, installed once per machine, reads and writes them. An agent can do everything without a person: no
+prompts of its own, no editor, JSON on request.
 
 ## Storage
 
@@ -204,7 +204,8 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   the title never checks it.
 - `--body-file` gives the text as the file holds it, as `gh` does: the file's name is read from the current folder when
   it is relative, and `-` is standard input. The text is read before the write takes its lock. A text given twice is a
-  usage error, and a file that can't be read is an error.
+  usage error, and a file that can't be read is an error. `edit` refuses a blank text from it, such as a command
+  before a pipe leaves when it fails before it prints anything: `--body ""` clears the body.
 - Every write takes `--as <actor>` and, optionally, `--persona <p>` and `--model <m>`. The actor can also come from the
   `CAIRN_ACTOR` environment variable. `new` and `comment` record all three as `by`, `persona` and `model`; `retract`
   records the actor as `retracted_by`.
@@ -235,11 +236,11 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
 An agent with only the binary learns these from `cairn help`:
 - cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.
 - A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).
-- Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. "-" as the file is standard input.
+- Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. "-" as the file is standard input. Start it with <<'EOF'; with <<EOF the shell still changes the text.
 - Comment on an issue someone else owns rather than editing it: comments never conflict across branches.
 - evidence needs --source, decision quotes the owner, result says what was done.
 - To close an issue, add a result comment, then cairn edit <id> --status done.
-- Retract a wrong comment instead of deleting it. purge removes a comment that must not stay: a pasted secret, or one that adds nothing.
+- Retract a wrong comment instead of deleting it. purge removes a comment that must not stay: a pasted secret, or one that adds nothing. Git history still has it, so change the secret too.
 - One deliverable per issue: a decision that adds another deliverable becomes a new issue that names its parent.
 - When you stop before an issue is done and you did work on it, add an evidence comment that says what is done and what is left.
 - To park an issue on purpose, add a result comment that names what brings it back, and leave it open.
