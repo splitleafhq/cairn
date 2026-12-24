@@ -30,7 +30,7 @@ func runHelp(c *call, dirErr error) (output, error) {
 		" <dir> runs as if started in <dir>, and never uses the global tracker.\n" +
 		`Every command takes --json: success prints {"ok": true, "data": …}, plus "warnings" when there are any and ` +
 		`"total" on ls and search; failure prints {"ok": false, "error": {"code": "…", "message": "…"}}.` + "\n" +
-		"Writes take --as (or " + actorEnv + "), --persona and --model.\n\n" +
+		"Writes need your name: --as <name>, or " + actorEnv + ". They also take --persona and --model.\n\n" +
 		"Commands:" + indent + strings.Join(commandUsage, indent) + "\n\n" +
 		"Rules:" + indent + strings.Join(rules, indent) + "\n"
 	return output{helpJSON{Usage: commandUsage, Rules: rules}, text}, nil
@@ -63,7 +63,7 @@ var agentRules = []string{
 	"A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).",
 	"Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. \"-\" as the file is standard input. Start it with <<'EOF'; with <<EOF the shell still changes the text.",
 	"Comment on an issue someone else owns rather than editing it: comments never conflict across branches.",
-	"evidence needs --source, decision quotes the owner, result says what was done.",
+	"evidence needs --source, decision quotes the maintainer, result says what was done.",
 	"To close an issue, add a result comment, then cairn edit <id> --status done.",
 	"Retract a wrong comment instead of deleting it. purge removes a comment that must not stay: a pasted secret, or one that adds nothing. Git history still has it, so change the secret too.",
 	"One deliverable per issue: a decision that adds another deliverable becomes a new issue that names its parent.",

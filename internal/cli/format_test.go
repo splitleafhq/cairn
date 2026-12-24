@@ -10,7 +10,7 @@ import (
 )
 
 // story is a body in the format "story".
-const story = `As the owner, I want the last row in every export, so that the totals add up.
+const story = `As an accountant, I want the last row in every export, so that the totals add up.
 
 Done when:
 - An export of a file without a last line break has every row.
@@ -27,19 +27,19 @@ const (
 const (
 	noStory  = `start with "As <who>, I want <what>, so that <why>."`
 	noDone   = `list what done means under "Done when:", one "- " line each, before the source`
-	noSource = `after "Done when:", put "Source:" and the owner's words or the failure that was seen`
+	noSource = `after "Done when:", put "Source:" and the request, quoted, or the failure that was seen`
 )
 
 // With issue_format story, new refuses a body that is not a user story with what done means and a source, and says
 // everything that is wrong with it at once. Headings may be written as Markdown writes them.
 func TestIssueFormat(t *testing.T) {
-	const want = "As the owner, I want the last row, so that totals add up."
+	const want = "As an accountant, I want the last row, so that totals add up."
 	for _, c := range []struct {
 		name, body string
 		wrong      []string
 	}{
 		{"as documented", story, nil},
-		{"markdown headings", want + "\n\n## Done when\n1. It has every row.\n\n## Source\nThe owner: \"rows are missing\"\n", nil},
+		{"markdown headings", want + "\n\n## Done when\n1. It has every row.\n\n## Source\nThe request: \"rows are missing\"\n", nil},
 		{"bold headings", want + "\n\n**Done when**:\n* It has every row.\n\n**Source:** a log\n", nil},
 		{"wrapped, with a section between", "As an agent,\nI want the last row,\nso that totals add up.\n\nCause: a loop.\n\n" +
 			"done when:\n- It has every row.\n\nsource: a log\n", nil},
@@ -53,16 +53,16 @@ func TestIssueFormat(t *testing.T) {
 		{"a code block in a numbered step", want + "\n\nDone when:\n- It has it.\n\n## Reproduction\n\n1. ```sh\n   go build ./...\n   ```\n\nSource: it fails.\n", nil},
 		{"a code block as what done means", want + "\n\nDone when:\n- ```sh\n  go build ./...\n  ```\n\nSource: a log\n", nil},
 		{"code between three backticks on one line", want + "\n\n```go build``` fails.\n\nDone when:\n- It has it.\n\nSource: a log\n", nil},
-		{"a story with bold words", "**As** the owner, **I want** the last row, **so that** totals add up.\n\nDone when:\n- It has it.\n\nSource: a log\n", nil},
+		{"a story with bold words", "**As** an accountant, **I want** the last row, **so that** totals add up.\n\nDone when:\n- It has it.\n\nSource: a log\n", nil},
 		{"no body", "", []string{noStory, noDone, noSource}},
 		{"plain text", "The last row is missing.", []string{noStory, noDone, noSource}},
 		{"nobody who needs it", "I want the last row, so that totals add up.\n\nDone when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"the story after a heading", "## Need\n" + story, []string{noStory}},
-		{"two paragraphs parted by a space", "As the owner, I want the last row.\n \nThis is so that totals add up.\n\n" +
+		{"two paragraphs parted by a space", "As an accountant, I want the last row.\n \nThis is so that totals add up.\n\n" +
 			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
-		{"the reason in the list", "As the owner, I want the last row.\n## Done when\n- It is there, so that totals add up.\n\n" +
+		{"the reason in the list", "As an accountant, I want the last row.\n## Done when\n- It is there, so that totals add up.\n\n" +
 			"Source: a log\n", []string{noStory}},
-		{"the reason in a bullet", "As the owner, I want the last row.\n- Keep the order, so that totals add up.\n\n" +
+		{"the reason in a bullet", "As an accountant, I want the last row.\n- Keep the order, so that totals add up.\n\n" +
 			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"a list and a source only in code blocks", want + "\n\nDone when:\n```diff\n- old\n+ new\n```\n\n" +
 			"~~~~yaml\n~~~\nsource: input.csv\n~~~~\n", []string{noDone, noSource}},

@@ -338,7 +338,10 @@ func TestConfigStatuses(t *testing.T) {
 	if i := tr.issue("new", "a"); i.Status != "todo" {
 		t.Fatalf("first status: %q", i.Status)
 	}
-	tr.wantError(2, "usage", "edit", "0123", "--status", "in-progress")
+	const want = `cairn: status "in-progress" is not one of: todo, doing, done` + "\n"
+	if code, _, errOut := tr.run("edit", "0123", "--status", "in-progress"); code != 2 || errOut != want {
+		t.Errorf("exit %d, %q; want 2, %q", code, errOut, want)
+	}
 	if i := tr.issue("edit", "0123", "--status", "doing"); i.Status != "doing" {
 		t.Fatalf("got %q", i.Status)
 	}

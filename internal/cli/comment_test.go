@@ -537,7 +537,7 @@ func TestShowTextComments(t *testing.T) {
 	tr.comment("comment", "0123", "--kind", "evidence", "--source", "export_test.go:42", "--persona", "skeptic",
 		"--model", "example-model-1", "Rows go missing") // c-4567
 	tr.comment("comment", "0123", "--kind", "decision", "--as", "bob", "Keep the old format") // c-89ab
-	tr.retract("0123", "c-89ab", "--reason", "the owner changed their mind")
+	tr.retract("0123", "c-89ab", "--reason", "the plan changed")
 
 	_, out, _ := tr.run("show", "0123")
 	for _, s := range []string{"c-4567", "evidence", "alice", "skeptic", "example-model-1", "export_test.go:42",
@@ -549,14 +549,14 @@ func TestShowTextComments(t *testing.T) {
 	if strings.Index(out, "First") > strings.Index(out, "c-4567") {
 		t.Errorf("show: the issue must come before its comments: %q", out)
 	}
-	for _, s := range []string{"c-89ab", "Keep the old format", "the owner changed their mind"} {
+	for _, s := range []string{"c-89ab", "Keep the old format", "the plan changed"} {
 		if strings.Contains(out, s) {
 			t.Errorf("show without --retracted has %q: %q", s, out)
 		}
 	}
 
 	_, out, _ = tr.run("show", "0123", "--retracted")
-	for _, s := range []string{"c-4567", "c-89ab", "Keep the old format", "retracted", "the owner changed their mind"} {
+	for _, s := range []string{"c-4567", "c-89ab", "Keep the old format", "retracted", "the plan changed"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("show --retracted: no %q in %q", s, out)
 		}

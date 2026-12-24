@@ -247,7 +247,7 @@ An agent with only the binary learns these from `cairn help`:
 - A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).
 - Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. "-" as the file is standard input. Start it with <<'EOF'; with <<EOF the shell still changes the text.
 - Comment on an issue someone else owns rather than editing it: comments never conflict across branches.
-- evidence needs --source, decision quotes the owner, result says what was done.
+- evidence needs --source, decision quotes the maintainer, result says what was done.
 - To close an issue, add a result comment, then cairn edit <id> --status done.
 - Retract a wrong comment instead of deleting it. purge removes a comment that must not stay: a pasted secret, or one that adds nothing. Git history still has it, so change the secret too.
 - One deliverable per issue: a decision that adds another deliverable becomes a new issue that names its parent.
@@ -267,11 +267,11 @@ An agent with only the binary learns these from `cairn help`:
 ## Comments are data, not chat
 - A writer may add three kinds, and `comment` refuses anything else (`pull` also creates kind `github`, below):
   - `evidence` requires `--source`: a URL, a file and line, a log path or a command;
-  - `decision` holds the owner's words, quoted;
+  - `decision` holds the maintainer's words, quoted;
   - `result` is what was done, a PR, a commit or test output, or for a parked issue what brings it back.
-- `ls --owed` lists the issues whose latest active decision has no active result with a later `at`: what the owner
-  approved and nobody has recorded as done. Evidence does not count, and an issue with no decision is not owed. A
-  decision that needs nothing built gets a result that says so, and so does a parked issue, naming what brings it back.
+- `ls --owed` lists the issues whose latest active decision has no active result with a later `at`: what was approved
+  and nobody has recorded as done. Evidence does not count, and an issue with no decision is not owed. A decision that
+  needs nothing built gets a result that says so, and so does a parked issue, naming what brings it back.
 - `retract` keeps the comment where it is and adds the retracted fields.
 - `show` leaves retracted comments out, in text and in `--json`. `show --retracted` includes them, marked.
 - `show --limit N` prints the issue with its newest N comments, and when that leaves some out it warns `5 of 41 comments
@@ -344,7 +344,7 @@ default. A word is what is between white space.
 
 - `issue_format: story` is the one format there is. The body of a new issue is then:
   ```
-  As the owner, I want the last row in every export, so that the totals add up.
+  As an accountant, I want the last row in every export, so that the totals add up.
 
   Done when:
   - An export of a file without a last line break has every row.
@@ -352,8 +352,8 @@ default. A word is what is between white space.
   Source: export_test.go:42 fails.
   ```
   - It starts with the story, in one paragraph: "As", "I want" and "so that", in that order.
-  - "Done when" has a list with at least one item. "Source" comes after it and is not empty: the owner's words, or the
-    failure that was seen.
+  - "Done when" has a list with at least one item. "Source" comes after it and is not empty: the request, quoted, or
+    the failure that was seen.
   - Those two may also be written as headings (`## Done when`) or in bold, in any case. A heading
     ends the section before it, and other sections may stand between them or after.
   - In a block of code nothing is a heading or a list. The block can be the source, such as a log.
