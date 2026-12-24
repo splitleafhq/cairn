@@ -204,6 +204,8 @@ func TestSearchBestFirst(t *testing.T) {
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
 		{"the newest of equals", "portal", []filed{{"portal a", ""}, {"portal b", ""}}, []int{1, 0}},
+		{"the newest of equals with other words said more, in another order", "alpha beta gamma", []filed{
+			{"one", "alpha beta gamma gamma gamma"}, {"two", "gamma beta beta beta alpha"}}, []int{1, 0}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tr := newTracker(t)
