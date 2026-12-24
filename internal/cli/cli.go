@@ -163,9 +163,11 @@
 //     of <all> comments shown; leave out --limit for all", and the text has that in brackets before the first comment.
 //   - show <id> <comment>: one comment, retracted or not. Text: the comment as show <id> prints it. Data: the comment.
 //     Any of show's flags is a usage error with it, and a comment that does not exist is not_found.
-//   - ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD]: lists
-//     issues in store order. Every filter given must match; --due-before keeps issues with a due date before d, and
-//     --owed keeps issues whose latest active decision comment has no active result comment with a later at. Without
+//   - ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD]
+//     [--updated-since YYYY-MM-DD[THH:MM:SSZ]]: lists issues in store order. Every filter given must match;
+//     --due-before keeps issues with a due date before d, --updated-since keeps issues whose last change
+//     (model.Issue.LastChange) is at that time or later, a date being its first moment in UTC, and --owed keeps issues
+//     whose latest active decision comment has no active result comment with a later at. Without
 //     --status, ls leaves out closed issues unless --closed is given, and archived issues unless --archived is
 //     given, as the config's closed and archived name them (model.Config.IsClosed and IsArchived); with --status s,
 //     it keeps the issues whose status is s, whatever s is. Text: one "<id>\t<status>\t<title>\n" line per issue.
@@ -331,31 +333,32 @@ const (
 
 // Flag names, without the leading "--".
 const (
-	flagJSON        = "json"
-	flagRetracted   = "retracted"
-	flagBranches    = "branches"
-	flagAs          = "as"
-	flagPersona     = "persona"
-	flagModel       = "model"
-	flagTitle       = "title"
-	flagBody        = "body"
-	flagBodyFile    = "body-file"
-	flagStatus      = "status"
-	flagTag         = "tag"
-	flagMilestone   = "milestone"
-	flagDue         = "due"
-	flagDueBefore   = "due-before"
-	flagKind        = "kind"
-	flagSource      = "source"
-	flagReason      = "reason"
-	flagDisprovedBy = "disproved-by"
-	flagOwnBranch   = "own-branch"
-	flagLimit       = "limit"
-	flagAll         = "all"
-	flagClosed      = "closed"
-	flagArchived    = "archived"
-	flagOwed        = "owed"
-	flagHTML        = "html"
+	flagJSON         = "json"
+	flagRetracted    = "retracted"
+	flagBranches     = "branches"
+	flagAs           = "as"
+	flagPersona      = "persona"
+	flagModel        = "model"
+	flagTitle        = "title"
+	flagBody         = "body"
+	flagBodyFile     = "body-file"
+	flagStatus       = "status"
+	flagTag          = "tag"
+	flagMilestone    = "milestone"
+	flagDue          = "due"
+	flagDueBefore    = "due-before"
+	flagUpdatedSince = "updated-since"
+	flagKind         = "kind"
+	flagSource       = "source"
+	flagReason       = "reason"
+	flagDisprovedBy  = "disproved-by"
+	flagOwnBranch    = "own-branch"
+	flagLimit        = "limit"
+	flagAll          = "all"
+	flagClosed       = "closed"
+	flagArchived     = "archived"
+	flagOwed         = "owed"
+	flagHTML         = "html"
 )
 
 const (
@@ -404,7 +407,7 @@ var commands = map[string]command{
 	"show": {flags: []string{flagRetracted, flagBranches, flagLimit},
 		args: oneOrMore, argsErr: showArgs, run: runShow},
 	"ls": {flags: []string{flagStatus, flagClosed, flagArchived, flagOwed, flagTag, flagMilestone, flagDueBefore,
-		flagBranches, flagLimit, flagAll},
+		flagUpdatedSince, flagBranches, flagLimit, flagAll},
 		argsErr: "ls takes no positional arguments", run: runLs},
 	"comment": {flags: []string{flagKind, flagSource, flagBodyFile}, writes: true,
 		args: oneOrMore, argsErr: commentArgs, run: runComment},

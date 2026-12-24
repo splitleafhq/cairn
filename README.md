@@ -73,7 +73,8 @@ This repo tracks issues with Cairn. Run `cairn help` before using it, and set `C
 `{"ok": false, "error": {"code": "…", "message": "…"}}`, and the exit codes are 0 ok, 1 error, 2 usage, 4 not found.
 `ls` lists open work: `--closed` adds done issues, `--archived` adds archived ones, and `--status s` lists one
 status, whatever it is. `ls --owed` lists the issues whose latest decision has no result after it: work that was
-approved and not yet done. `search` leaves archived issues out unless given `--archived`. `ls` and `search` print at
+approved and not yet done. `ls --updated-since 2026-12-24` lists the issues that were edited or commented on since then.
+`search` leaves archived issues out unless given `--archived`. `ls` and `search` print at
 most 30 rows, with a warning when they leave some out: narrow with a filter or a better query, or pass `--limit N` or
 `--all`. `show <id> --limit N` prints an issue with only its newest N comments.
 

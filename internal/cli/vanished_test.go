@@ -15,12 +15,12 @@ import (
 	"github.com/splitleafhq/cairn/internal/store"
 )
 
-// search and ls --owed list the issues first and read the comments after. An issue that another writer removes in
+// search, board, and ls when it needs comments, list the issues first and read the comments after. An issue that another writer removes in
 // between is left out, as if it had gone before; the command does not fail. A comment that is a named pipe holds its
 // reader there. As many pipes as there are readers, on the first issues, hold the command until the test has removed the
 // issue after them.
 func TestReadersSkipARemovedIssue(t *testing.T) {
-	for _, args := range [][]string{{"search", "issue"}, {"ls", "--owed"}} {
+	for _, args := range [][]string{{"search", "issue"}, {"ls", "--updated-since", "2026-01-01"}} {
 		t.Run(args[0], func(t *testing.T) {
 			tr := newTracker(t)
 			ids := tr.many(store.MaxReaders+2, "issue")

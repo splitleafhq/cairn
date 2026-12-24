@@ -22,7 +22,7 @@ import (
 type branchVersion struct {
 	branch   string
 	issue    model.Issue
-	comments []model.Comment // every comment, retracted ones included
+	comments []model.Comment // every comment, retracted ones included, but nil in checkoutRows
 }
 
 // What --branches asks git for, and how git answers.

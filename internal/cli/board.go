@@ -29,6 +29,14 @@ func runBoard(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
+	rows, err := readRows(s, checkoutRows(issues), anyRow)
+	if err != nil {
+		return output{}, err
+	}
+	issues = issues[:0]
+	for _, v := range rows {
+		issues = append(issues, v.issue)
+	}
 	b := board.New(cfg, issues)
 	if !toFile {
 		return output{boardData(b), b.Text()}, nil

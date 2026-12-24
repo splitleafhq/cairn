@@ -111,6 +111,10 @@ What is wrong, why it matters, and what "done" means.
   later.
 - They are what the writer gave, not checked identities. `model` names the model that ran the command, not
   necessarily the author of every word.
+- `updated` is when `issue.md` was last edited, since a comment changes only its own file. What Cairn prints as updated,
+  in `show`, `board` and the JSON of `ls` and `search`, is the issue's last change: the latest of that time and the
+  times its comments were added and retracted. `rm` and `purge` leave nothing behind to count.
+
 `github` appears only after a sync. Dates are `YYYY-MM-DD`. Times are UTC RFC 3339 with exactly three fraction
 digits, such as `2026-10-17T19:20:00.000Z`, so every time is 24 characters and times sort the same as text as they
 do as times. Files written by v0.1.0, which dropped trailing zeros, still load.
@@ -185,7 +189,7 @@ With the defaults, `done` is closed, and `edit` can archive an issue only once t
 | Need | Command |
 |---|---|
 | Start | `cairn init [--own-branch]` |
-| Lists | `cairn tags`, `cairn milestones`, `cairn ls [--status s] [--closed] [--archived] [--owed] [--tag t] [--milestone m] [--due-before d] [--branches] [--limit N \| --all]` |
+| Lists | `cairn tags`, `cairn milestones`, `cairn ls [--status s] [--closed] [--archived] [--owed] [--tag t] [--milestone m] [--due-before d] [--updated-since d] [--branches] [--limit N \| --all]` |
 | Milestones | `cairn milestone new <id> "title" [--due d]`, `cairn milestone edit <id> [--title t] [--status s] [--due d]` |
 | Add | `cairn new "title" [--body text \| --body-file <file>] [--tag t]... [--milestone m] [--due d]` |
 | Edit | `cairn edit <id> [--title t] [--body text \| --body-file <file>] [--status s] [--tag +t] [--tag -t] [--milestone m] [--due d]` |
@@ -220,9 +224,12 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   best matches. When rows are left out, the command warns `30 of 672 shown; --limit N or --all for more`. `"total"`
   is how many rows there were before the cut, whether or not any were cut. There are no pages: narrow with a filter
   or a better query.
-- `search` and `ls --owed` list the issues first and read their comments after. An issue that another process removes
-  in between is left out, and so is a comment that is gone when its turn comes, there and in `show`. Any other file
-  that can't be read is an error. `show` of an issue that is gone is still `not_found`.
+- `ls --updated-since d` keeps the issues whose last change is at d or later. d is a date, for its first moment in UTC,
+  or a time such as `2026-10-17T19:20:00Z`. Closed issues need `--closed` here too.
+- `search`, `board`, and `ls` when it needs comments (`--owed`, `--updated-since` and `--json`) list the issues first
+  and read their comments after. An issue that another process removes in between is left out, and so is a comment that
+  is gone when its turn comes, there and in `show`. Any other file that can't be read is an error. `show` of an issue
+  that is gone is still `not_found`.
 - `ls` lists open work, and `search` leaves out archived issues, as "Closed and archived issues" below says.
 - Exit codes:
   - 0: ok;
