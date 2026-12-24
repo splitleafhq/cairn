@@ -51,7 +51,7 @@ func runComment(c *call) (output, error) {
 	if err != nil {
 		return output{}, noIssue(err, issueID)
 	}
-	cfg, err := s.Config()
+	cfg, err := c.config(s)
 	if err != nil {
 		return output{}, err
 	}

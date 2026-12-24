@@ -167,6 +167,8 @@ every text before it is embedded, and is empty by default. Some models need one:
 put all four known duplicates first with `task: sentence similarity | query: `, and one fell to rank 4 without it. A
 value with a space at its end is written in double quotes, as above.
 
+Text after the closing `---` sets nothing. The commands that use the settings still work, and warn that the file has it.
+
 `closed` and `archived` name the statuses that count as closed, finished work, and archived, kept for history but not
 work (see "Closed and archived issues" below). A status in both counts as archived, and an empty list `[]` names none.
 The `statuses` don't matter here: an issue whose status is no longer one of them still counts as closed or archived.

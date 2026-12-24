@@ -735,6 +735,16 @@ func (c *call) actor() (string, error) {
 	return as, nil
 }
 
+// config is s's config. It warns of text after the frontmatter of config.yml, since a setting there has no effect.
+func (c *call) config(s *store.Store) (model.Config, error) {
+	cfg, err := s.Config()
+	if cfg.HasBody {
+		c.warn(filepath.Join(s.Dir, store.ConfigFile) +
+			` has text after its closing "---", which Cairn ignores: put settings above it`)
+	}
+	return cfg, err
+}
+
 // warn adds a warning, which Run prints when the command succeeds, as one line.
 func (c *call) warn(msg string) {
 	c.warnings = append(c.warnings, model.OneLine(msg))

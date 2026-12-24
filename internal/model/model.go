@@ -175,7 +175,8 @@ type Milestone struct {
 
 // Config is config.yml: frontmatter only, with an empty body. Every key is optional. Closed and Archived name the
 // statuses that count as closed and archived, as IsClosed and IsArchived read them. Commit turns on commit on write.
-// IssueFormat, IssueMaxWords and CommentMaxWords are the tracker's writing rules, each off when "" or 0.
+// IssueFormat, IssueMaxWords and CommentMaxWords are the tracker's writing rules, each off when "" or 0. HasBody is
+// whether the file has text after the frontmatter all the same, where no setting is read.
 type Config struct {
 	Statuses         []string
 	Closed           []string
@@ -190,6 +191,7 @@ type Config struct {
 	IssueFormat      string
 	IssueMaxWords    int
 	CommentMaxWords  int
+	HasBody          bool
 	Extra            []doc.Field
 }
 

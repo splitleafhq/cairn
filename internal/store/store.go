@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -312,7 +313,7 @@ func Init(dir string) (*Store, error) {
 // missing file is an error: init commits one there, and a checkout in the code repository takes it away when the branch
 // it comes from holds a .cairn of its own.
 func (s *Store) Config() (model.Config, error) {
-	fields, _, err := readDoc(filepath.Join(s.Dir, ConfigFile))
+	fields, body, err := readDoc(filepath.Join(s.Dir, ConfigFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		if s.OwnBranch() {
 			quoted := "'" + strings.ReplaceAll(s.Dir, "'", `'\''`) + "'" // for a shell
@@ -328,6 +329,7 @@ func (s *Store) Config() (model.Config, error) {
 	if err != nil {
 		return model.Config{}, fileError(filepath.Join(s.Dir, ConfigFile), err)
 	}
+	c.HasBody = len(bytes.TrimSpace(body)) > 0
 	return c, nil
 }
 
