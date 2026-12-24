@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -30,17 +29,17 @@ var helpUsage = []string{
 	`help`,
 }
 
-var helpRules = []string{
-	"cairn new lists the existing issues nearest its title as warnings. If one is the same work, comment there and remove the new issue. Run cairn search first anyway: it also reads bodies.",
-	"A title is at most 80 characters, starts with a verb and says the outcome in plain words. cairn new and cairn edit --title refuse a longer one, and one that holds an issue id or number (cairn:7f3k, #12).",
-	"Give a text that holds quotes, backticks or a dollar sign with --body-file <file>, so the shell can't change it. \"-\" as the file is standard input. Start it with <<'EOF'; with <<EOF the shell still changes the text.",
-	"Comment on an issue someone else owns rather than editing it: comments never conflict across branches.",
-	"evidence needs --source, decision quotes the owner, result says what was done.",
-	"To close an issue, add a result comment, then cairn edit <id> --status done.",
-	"Retract a wrong comment instead of deleting it. purge removes a comment that must not stay: a pasted secret, or one that adds nothing. Git history still has it, so change the secret too.",
-	"One deliverable per issue: a decision that adds another deliverable becomes a new issue that names its parent.",
-	"When you stop before an issue is done and you did work on it, add an evidence comment that says what is done and what is left.",
-	"To park an issue on purpose, add a result comment that names what brings it back, and leave it open.",
+// helpRules are the rules that help gives: the list under "## Rules" in docs/spec.md, word for word.
+func helpRules(t *testing.T) []string {
+	t.Helper()
+	spec, err := os.ReadFile(filepath.Join("..", "..", "docs", "spec.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(strings.ReplaceAll(string(spec), "\r\n", "\n"), "\n## Rules\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	_, list, _ := strings.Cut(section, "\n- ")
+	return strings.Split(strings.TrimSpace(list), "\n- ")
 }
 
 // help is the only documentation an agent with just the binary has, so it gives every command's usage and the rules.
@@ -55,7 +54,7 @@ func TestHelpText(t *testing.T) {
 		"\"total\" on ls and search; failure prints {\"ok\": false, \"error\": {\"code\": \"…\", \"message\": \"…\"}}.\n" +
 		"Writes take --as (or CAIRN_ACTOR), --persona and --model.\n\n" +
 		"Commands:\n  " + strings.Join(helpUsage, "\n  ") + "\n\n" +
-		"Rules:\n  " + strings.Join(helpRules, "\n  ") + "\n"
+		"Rules:\n  " + strings.Join(helpRules(t), "\n  ") + "\n"
 	for _, args := range [][]string{{"help"}, {"--help"}, {"-h"}} {
 		if code, out, errOut := empty.run(args...); code != 0 || out != want || errOut != "" {
 			t.Fatalf("%q: exit %d, %q\ngot\n%s\nwant\n%s", args, code, errOut, out, want)
@@ -70,33 +69,9 @@ func TestHelpJSON(t *testing.T) {
 	if err := json.Unmarshal(data, &got); code != 0 || err != nil {
 		t.Fatalf("exit %d, %s, %v", code, data, err)
 	}
-	want := map[string][]string{"usage": helpUsage, "rules": helpRules}
+	want := map[string][]string{"usage": helpUsage, "rules": helpRules(t)}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
-	}
-}
-
-// The rules help gives are the list under "## Rules" in docs/spec.md, word for word.
-func TestHelpRulesAreTheSpecs(t *testing.T) {
-	spec, err := os.ReadFile(filepath.Join("..", "..", "docs", "spec.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, section, _ := strings.Cut(strings.ReplaceAll(string(spec), "\r\n", "\n"), "\n## Rules\n")
-	section, _, _ = strings.Cut(section, "\n## ")
-	_, list, _ := strings.Cut(section, "\n- ")
-	want := strings.Split(strings.TrimSpace(list), "\n- ")
-
-	empty := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
-	_, data, _ := empty.json("help")
-	var got struct {
-		Rules []string `json:"rules"`
-	}
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(got.Rules, want) {
-		t.Errorf("help  %q\nspec  %q", got.Rules, want)
 	}
 }
 

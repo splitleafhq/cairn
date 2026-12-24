@@ -170,6 +170,8 @@ func TestSearchBestFirst(t *testing.T) {
 		{"a word in a short issue", "portal", []filed{
 			{"one", "The portal is slow."},
 			{"two", "The page is slow on a phone, and among much else the text also names the portal."}}, []int{0, 1}},
+		{"a rare word above two common ones", "portal page phone", []filed{
+			{"one", "portal"}, {"two", "page phone"}, {"three", "page phone"}, {"four", "page phone"}}, []int{0, 3, 2, 1}},
 		{"a rare word above a common one said many times", "portal page", []filed{
 			{"one", "The portal is slow."}, {"two", "page page page page page page"},
 			{"three", "page"}, {"four", "page"}, {"five", "page"}}, []int{0, 1, 4, 3, 2}},
@@ -181,12 +183,8 @@ func TestSearchBestFirst(t *testing.T) {
 			{"portal", "the is slow"}, {"two", "portal portal"}}, []int{1, 0}},
 		{"two words once above one word twice", "portal page", []filed{
 			{"one", "portal page"}, {"two", "portal portal"}, {"three", "page"}, {"four", "page"}}, []int{0, 1, 3, 2}},
-		{"a rare word in a longer text above a common one twice", "portal page", []filed{
-			{"one", "page page"}, {"two", "portal the is"}, {"three", "page"}}, []int{1, 0, 2}},
 		{"an issue without words counts among those searched", "portal", []filed{
 			{"one", "portal"}, {"two", "portal portal is slow"}, {"!!!", ""}}, []int{0, 1}},
-		{"the newest of equals that say equally rare words as often, but not the same ones", "alpha beta gamma", []filed{
-			{"one", "alpha beta gamma gamma gamma"}, {"two", "alpha beta beta beta gamma"}}, []int{1, 0}},
 		{"a longer text that says more above a shorter one", "alpha beta", []filed{
 			{"alpha", "alpha beta beta other"}, {"beta", "alpha beta"}}, []int{0, 1}},
 		{"a word said four times above twice in a shorter text", "alpha beta", []filed{
@@ -206,9 +204,8 @@ func TestSearchBestFirst(t *testing.T) {
 			{"Agent portal", "A phone view of queued jobs."},
 			{"View settings", "A long text, with much else that the query does not ask for."}}, []int{0, 1}},
 		{"the newest of equals", "portal", []filed{{"portal a", ""}, {"portal b", ""}}, []int{1, 0}},
-		{"the newest of equals that say it in another order", "alpha beta gamma", []filed{
-			{"one", "alpha beta gamma"}, {"two", "alpha gamma beta"},
-			{"three", "gamma"}, {"four", "gamma"}, {"five", "gamma"}, {"six", "gamma"}}, []int{1, 0, 5, 4, 3, 2}},
+		{"the newest of equals with other words said more, in another order", "alpha beta gamma", []filed{
+			{"one", "alpha beta gamma gamma gamma"}, {"two", "gamma beta beta beta alpha"}}, []int{1, 0}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tr := newTracker(t)

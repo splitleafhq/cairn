@@ -1,5 +1,6 @@
 #!/bin/sh
-# check.sh runs every check a change must pass. It prints what fails and exits non-zero.
+# check.sh runs every check a change must pass. It prints what fails and exits non-zero. The tests take most of the
+# time, so they start only when everything before them passes.
 # staticcheck and go fix -diff need network access the first time, and go fix -diff needs Go 1.26 or later.
 set -eu
 cd "$(dirname "$0")/.."
@@ -18,5 +19,8 @@ if ! out=$(go fix -diff ./... 2>&1) || [ -n "$out" ]; then
 fi
 go vet ./... || fail=1
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks all ./... || fail=1
-go test -timeout 8m ./... || fail=1 # less than the CI job's 10 minutes, so a test that hangs is named
-exit $fail
+if [ $fail -ne 0 ]; then
+	echo "tests not run: fix the above first"
+	exit 1
+fi
+go test -timeout 8m ./... # less than the CI job's 10 minutes, so a test that hangs is named

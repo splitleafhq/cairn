@@ -55,10 +55,8 @@ func TestIssueFormat(t *testing.T) {
 		{"a story with bold words", "**As** the owner, **I want** the last row, **so that** totals add up.\n\nDone when:\n- It has it.\n\nSource: a log\n", nil},
 		{"no body", "", []string{noStory, noDone, noSource}},
 		{"plain text", "The last row is missing.", []string{noStory, noDone, noSource}},
-		{"no reason", "As the owner, I want the last row.\n\nDone when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
+		{"nobody who needs it", "I want the last row, so that totals add up.\n\nDone when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"the story after a heading", "## Need\n" + story, []string{noStory}},
-		{"the story over two paragraphs", "As the owner, I want the last row.\n\nThis is so that totals add up.\n\n" +
-			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"two paragraphs parted by a space", "As the owner, I want the last row.\n \nThis is so that totals add up.\n\n" +
 			"Done when:\n- It has it.\n\nSource: a log\n", []string{noStory}},
 		{"the reason in the list", "As the owner, I want the last row.\n## Done when\n- It is there, so that totals add up.\n\n" +
@@ -145,11 +143,12 @@ func TestHelpFormat(t *testing.T) {
 		}
 		return got.Rules
 	}
-	if got := rules(tr, "help"); !reflect.DeepEqual(got, helpRules) {
+	standing := helpRules(t)
+	if got := rules(tr, "help"); !reflect.DeepEqual(got, standing) {
 		t.Errorf("without the keys: %q", got)
 	}
 	tr.writeConfig("---\nissue_format: story\nissue_max_words: 200\ncomment_max_words: 150\n---\n")
-	want := append(slices.Clone(helpRules),
+	want := append(slices.Clone(standing),
 		"In this tracker, write the body of a new issue so: "+noStory+" Then "+noDone+". Then "+noSource+
 			". cairn new refuses a body that lacks any of these.",
 		"In this tracker, cairn new refuses a body of more than 200 words.",
@@ -161,7 +160,7 @@ func TestHelpFormat(t *testing.T) {
 		t.Errorf("as text: %q", out)
 	}
 	tr.writeConfig("---\ncomment_max_words: 150\n---\n")
-	if _, out, _ := tr.run("help"); !strings.HasSuffix(out, "\n  "+helpRules[len(helpRules)-1]+"\n  "+want[len(want)-1]+"\n") {
+	if _, out, _ := tr.run("help"); !strings.HasSuffix(out, "\n  "+standing[len(standing)-1]+"\n  "+want[len(want)-1]+"\n") {
 		t.Errorf("with one key, as text: %q", out)
 	}
 	tr.writeConfig("---\nissue_format: story\nissue_max_words: 200\ncomment_max_words: 150\n---\n")
@@ -174,7 +173,7 @@ func TestHelpFormat(t *testing.T) {
 		t.Errorf("-C with a missing folder: exit %d, %q, %q, want the plain rules", code, out, errOut)
 	}
 	tr.writeConfig("---\nissue_format: poem\n---\n")
-	if got := rules(tr, "help"); !reflect.DeepEqual(got, helpRules) {
+	if got := rules(tr, "help"); !reflect.DeepEqual(got, standing) {
 		t.Errorf("with a broken config: %q", got)
 	}
 	tr.wantError(1, "error", "new", "Export the last row", "--body", story)

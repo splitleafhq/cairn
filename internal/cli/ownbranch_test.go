@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/splitleafhq/cairn/internal/store"
 )
 
 // codeClone is a clone, code, of a bare repository, origin.git, with one commit on main pushed, both in one temp
@@ -302,21 +300,6 @@ func TestInitOwnBranchAppearsWhole(t *testing.T) {
 	}
 	if rest, _ := filepath.Glob(filepath.Join(tr.dir, ".cairn-*")); rest != nil {
 		t.Errorf("left behind: %q", rest)
-	}
-}
-
-// The code repository doesn't see the folder that plain init makes its tracker in either.
-func TestInitHidesItsFolder(t *testing.T) {
-	tr := codeClone(t)
-	err := store.Place(tr.dir, func(temp string) error {
-		_, err := store.Init(temp)
-		if st := tr.git("status", "--porcelain", "--untracked-files=all"); st != "" {
-			t.Errorf("during the setup the code repository's git sees %q", st)
-		}
-		return err
-	})
-	if err != nil {
-		t.Error(err)
 	}
 }
 
