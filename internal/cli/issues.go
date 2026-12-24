@@ -120,6 +120,9 @@ func runEdit(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
+	if blank(body) && c.anyGiven(flagBodyFile) {
+		return output{}, usageError(`the text from --body-file is blank; --body "" clears the body`)
+	}
 	s, err := c.openStore()
 	if err != nil {
 		return output{}, err
