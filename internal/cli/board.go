@@ -21,7 +21,7 @@ func runBoard(c *call) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	cfg, err := s.Config()
+	cfg, err := c.config(s)
 	if err != nil {
 		return output{}, err
 	}

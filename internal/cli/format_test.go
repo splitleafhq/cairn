@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -177,4 +178,24 @@ func TestHelpFormat(t *testing.T) {
 		t.Errorf("with a broken config: %q", got)
 	}
 	tr.wantError(1, "error", "new", "Export the last row", "--body", story)
+}
+
+// Settings below the closing "---" of config.yml have no effect. Each command that uses the settings says so once, and
+// still works. Blank lines there are fine.
+func TestSettingsBelowTheFrontmatter(t *testing.T) {
+	tr := newTracker(t)
+	id := tr.issue("new", "Fix the export").ID
+	stray := filepath.Join(".cairn", "config.yml") + ` has text after its closing "---", which Cairn ignores: put settings above it` + "\n"
+	for text, want := range map[string]int{"---\n---\nissue_max_words: 1\n": 1, "---\n---\n\n \n": 0} {
+		tr.writeConfig(text)
+		for _, args := range [][]string{
+			{"help"}, {"ls"}, {"search", "export"}, {"board"},
+			{"new", "Read the import", "--body", "two words"}, {"edit", id, "--body", "two words"},
+			{"comment", id, "--kind", "result", "two words"},
+		} {
+			if code, _, errOut := tr.run(args...); code != 0 || strings.Count(errOut, stray) != want {
+				t.Errorf("%q with %q: exit %d, stderr %q, want the warning %d times", args, text, code, errOut, want)
+			}
+		}
+	}
 }

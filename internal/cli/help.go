@@ -17,7 +17,7 @@ func runHelp(c *call, dirErr error) (output, error) {
 	rules := slices.Clone(agentRules)
 	if dirErr == nil {
 		if s, err := c.findStore(); err == nil {
-			if cfg, err := s.Config(); err == nil {
+			if cfg, err := c.config(s); err == nil {
 				rules = append(rules, writingRules(cfg)...)
 			}
 		}
