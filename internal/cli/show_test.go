@@ -21,7 +21,8 @@ func commented(t *testing.T, n int) (tr *tracker, issueID string, commentIDs []s
 }
 
 // show --limit N prints the issue with its newest N comments, oldest of them first as always, and says how many there
-// are when it leaves some out. Retracted comments count only with --retracted.
+// are when it leaves some out: in the text too, where they would be, since a reader can drop stderr. Retracted comments
+// count only with --retracted.
 func TestShowLimit(t *testing.T) {
 	tr, id, cs := commented(t, 5)
 	tr.retract(id, cs[3], "--reason", "wrong")
@@ -54,6 +55,10 @@ func TestShowLimit(t *testing.T) {
 		if !strings.HasPrefix(out, "id: "+id+"\n") || strings.Count(out, "\n--- c-") != len(c.want) {
 			t.Errorf("%q: want the issue and %d comments, got %q", args, len(c.want), out)
 		}
+		if gap := "\n[" + c.warning + "]\n\n--- " + c.want[0]; strings.Contains(out, gap) != (c.warning != "") ||
+			c.warning == "" && strings.Contains(out, "comments shown") {
+			t.Errorf("%q: want %q only when comments are left out, got %q", args, gap, out)
+		}
 	}
 	if code, _, errOut := tr.run("show", id, "--limit", "99999999999999999999"); code != 2 ||
 		!strings.Contains(errOut, "leave it out for every comment") {
@@ -81,6 +86,9 @@ func TestShowLimitBranches(t *testing.T) {
 	}
 	if strings.Contains(out, onSide[0]) || !strings.Contains(out, onSide[1]) || strings.Count(out, "\n--- c-") != 2 {
 		t.Errorf("want one comment of each version, the side's newest %s: %q", onSide[1], out)
+	}
+	if gap := "\n[1 of 3 comments shown; leave out --limit for all]\n\n--- " + onSide[1]; !strings.Contains(out, gap) {
+		t.Errorf("want %q in the side's version: %q", gap, out)
 	}
 }
 
