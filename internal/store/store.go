@@ -370,9 +370,9 @@ func (s *Store) EachComments(issueIDs []string, do func(n int, comments []model.
 	})
 }
 
-// MaxReaders is how many issues a list command reads at once. Nearly all of its time is the system opening small files,
-// and past 8 at once that gets little faster.
-const MaxReaders = 8
+// MaxReaders is how many issues a list command reads at once. Nearly all of its time is the system opening small files.
+// Eight at once is a fifth faster than four, but takes a quarter more processor time from everything else that runs.
+const MaxReaders = 4
 
 // atOnce calls do for each n from 0 to count-1, in order and at most MaxReaders at a time. After an error it starts no
 // more, and it returns the error of the lowest n that failed: every lower one had started, so that is always the same.
