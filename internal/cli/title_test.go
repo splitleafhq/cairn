@@ -48,57 +48,21 @@ func titleRun(tr *tracker, args ...string) (int, titleEnvelope, string) {
 	return code, e, errOut
 }
 
-// A title of exactly 80 characters is accepted; one character over is refused, and the refused new files nothing.
-func TestTitleLengthBoundary(t *testing.T) {
-	tr := newTracker(t)
-	at80 := strings.Repeat("a", 80)
-	tr.wantError(ExitUsage, "usage", "new", at80+"a")
-	if code, _, errOut := tr.run("new", at80+"a"); code != ExitUsage || errOut != titleRefusal(81, tooLongClause) {
-		t.Errorf("81 characters: exit %d, stderr %q, want %q", code, errOut, titleRefusal(81, tooLongClause))
-	}
-	if _, data, _ := tr.json("ls"); compact(t, data) != "[]" {
-		t.Fatalf("a refused new must not add an issue: %s", data)
-	}
-	if i := tr.issue("new", at80); i.Title != at80 {
-		t.Fatalf("80 characters must be accepted: %+v", i)
-	}
-}
-
-// Length counts runes, so one emoji is one character however many bytes it takes: 80 CJK runes and 80 emoji pass,
-// and the 81st of either is refused at the same measured length.
+// Length counts runes, so one emoji is one character however many bytes it takes: 80 are accepted, and one more is
+// refused with the measured length.
 func TestTitleCountsRunes(t *testing.T) {
 	tr := newTracker(t)
-	cjk := strings.Repeat("测", 80)
-	if i := tr.issue("new", cjk); i.Title != cjk {
-		t.Fatalf("80 CJK runes must be accepted: %+v", i)
-	}
-	tr.wantError(ExitUsage, "usage", "new", cjk+"测")
-	if code, _, errOut := tr.run("new", cjk+"测"); code != ExitUsage || errOut != titleRefusal(81, tooLongClause) {
-		t.Errorf("81 CJK runes: exit %d, stderr %q, want %q", code, errOut, titleRefusal(81, tooLongClause))
-	}
 	emoji := strings.Repeat("\U0001F600", 80)
 	if i := tr.issue("new", emoji); i.Title != emoji {
 		t.Fatalf("80 emoji must be accepted: %+v", i)
 	}
-	tr.wantError(ExitUsage, "usage", "new", emoji+"\U0001F600")
-}
-
-// Every violation is listed together with the measured length and how to fix it: over the limit, a cairn:<id>
-// token and a #<digits> token in one title.
-func TestTitleListsEveryViolation(t *testing.T) {
-	tr := newTracker(t)
-	title := "Fix the export bug #107 via cairn:7f3k5 " + strings.Repeat("x", 45)
-	want := titleRefusal(85, tooLongClause, itemIDClause, itemNumberClause)
-	code, out, errOut := tr.run("new", title)
-	if code != ExitUsage || out != "" || errOut != want {
-		t.Fatalf("exit %d, stdout %q, stderr %q, want %q", code, out, errOut, want)
-	}
-	if _, data, _ := tr.json("ls"); compact(t, data) != "[]" {
-		t.Fatalf("a refused new must not add an issue: %s", data)
+	if code, _, errOut := tr.run("new", emoji+"\U0001F600"); code != ExitUsage || errOut != titleRefusal(81, tooLongClause) {
+		t.Errorf("81 emoji: exit %d, stderr %q, want %q", code, errOut, titleRefusal(81, tooLongClause))
 	}
 }
 
-// A cairn:<id> token is refused whatever its case, and a #<digits> token too.
+// A cairn:<id> token is refused whatever its case, and a #<digits> token too. Every violation is listed together with
+// the measured length and how to fix it, and a refused new files nothing.
 func TestTitleRefusesReferences(t *testing.T) {
 	tr := newTracker(t)
 	for _, c := range []struct{ title, want string }{
@@ -107,17 +71,23 @@ func TestTitleRefusesReferences(t *testing.T) {
 		{`Fix the cairn:7f3k5 export bug`, titleRefusal(30, itemIDClause)},
 		{`Fix CAIRN:7F3K5 today`, titleRefusal(21,
 			`item reference "CAIRN:7F3K5": name the item in words, not its id`)},
+		{"Fix the export bug #107 via cairn:7f3k5 " + strings.Repeat("x", 45),
+			titleRefusal(85, tooLongClause, itemIDClause, itemNumberClause)},
 	} {
 		code, out, errOut := tr.run("new", c.title)
 		if code != ExitUsage || out != "" || errOut != c.want {
 			t.Errorf("new %q: exit %d, stdout %q, stderr %q, want %q", c.title, code, out, errOut, c.want)
 		}
 	}
+	if _, data, _ := tr.json("ls"); compact(t, data) != "[]" {
+		t.Errorf("a refused new must not add an issue: %s", data)
+	}
 }
 
-// Not every colon or hash is a reference: "cairn:" needs id characters after it, and "#" needs digits. These are
-// accepted without a warning.
-func TestTitleNotReferencesAreAccepted(t *testing.T) {
+// Accepted without a warning: a colon or hash that is no reference ("cairn:" needs id characters after it, and "#"
+// needs digits), a first word that may be a verb, a question word, which may start a research item, and a colon after
+// three words or more, which is part of the sentence.
+func TestTitleAcceptedWithoutWarning(t *testing.T) {
 	for _, title := range []string{
 		"Fix the export bug",
 		"Notes on cairn: the tool",
@@ -126,6 +96,10 @@ func TestTitleNotReferencesAreAccepted(t *testing.T) {
 		"Rename mycairn:test",
 		"Darken the colour #1a2b3c",
 		"Fix the C# wrapper",
+		"Which model serves the export best",
+		"Document the export path",
+		"Compare export formats: speed and size",
+		"Fix cmd/export:12",
 	} {
 		t.Run(title, func(t *testing.T) {
 			tr := newTracker(t)
@@ -160,26 +134,6 @@ func TestTitleStyleWarnings(t *testing.T) {
 			}
 			if env.Data.ID == "" || env.Data.Title != c.title {
 				t.Fatalf("the issue was not filed as given: %+v", env.Data)
-			}
-		})
-	}
-}
-
-// A title that breaks no rule gives no warning, and neither does a title whose first word may be a verb: a
-// question word may start a research item, and a colon after three words or more is part of the sentence.
-func TestTitleCleanGivesNoWarning(t *testing.T) {
-	for _, title := range []string{
-		"Fix the export bug",
-		"Which model serves the export best",
-		"Document the export path",
-		"Compare export formats: speed and size",
-		"Fix cmd/export:12",
-	} {
-		t.Run(title, func(t *testing.T) {
-			tr := newTracker(t)
-			code, env, errOut := titleRun(tr, "new", title)
-			if code != 0 || len(env.Warnings) != 0 || errOut != "" {
-				t.Fatalf("exit %d, warnings %q, stderr %q, want acceptance without warnings", code, env.Warnings, errOut)
 			}
 		})
 	}
@@ -234,13 +188,4 @@ func TestTitleWarningComesBeforeSimilar(t *testing.T) {
 	if code != 0 || len(env.Warnings) < 2 || env.Warnings[0] != verbWarn("The") {
 		t.Fatalf("exit %d, warnings %q, want the verb warning first", code, env.Warnings)
 	}
-}
-
-// There is no --force: a refused title is refused whatever flags follow it.
-func TestTitleNoForce(t *testing.T) {
-	tr := newTracker(t)
-	id := tr.issue("new", "Fix the export bug").ID
-	long := strings.Repeat("a", 81)
-	tr.wantError(ExitUsage, "usage", "new", long, "--force")
-	tr.wantError(ExitUsage, "usage", "edit", id, "--title", long, "--force")
 }

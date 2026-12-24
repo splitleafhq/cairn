@@ -323,6 +323,7 @@ func TestEditErrors(t *testing.T) {
 	tr.wantError(2, "usage", "edit", "0123", "--status", "nope")
 	tr.wantError(2, "usage", "edit", "0123", "--tag", "+colour:blue")
 	tr.wantError(2, "usage", "edit", "0123", "--due", "soon")
+	tr.wantError(2, "usage", "edit", "0123", "--title", "b", "--force") // no flag overrides a refusal
 	tr.wantError(4, "not_found", "edit", "zzzz", "--title", "x")
 	tr.wantError(4, "not_found", "edit", "../x", "--title", "x")
 	tr.wantError(4, "not_found", "show", "zzzz")
