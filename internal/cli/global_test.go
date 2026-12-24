@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,29 +41,48 @@ func writeUserConfig(t *testing.T, configDir, content string) string {
 }
 
 // Outside any .cairn, every command reads and writes the tracker that the user config file names.
-func TestGlobalTrackerOutsideAnyCairn(t *testing.T) {
+func TestGlobalTracker(t *testing.T) {
 	g := newGlobalSetup(t)
-	got := g.work.issue("new", "Filed from another folder")
-	if _, err := os.Stat(filepath.Join(g.global.dir, ".cairn", "issues", got.ID, "issue.md")); err != nil {
-		t.Fatalf("new did not write to the global tracker: %v", err)
+	id := g.work.issue("new", "Filed from another folder", "--tag", "area:x").ID
+	first := g.work.comment("comment", id, "--kind", "result", "one").Comment.ID
+	second := g.work.comment("comment", id, "--kind", "result", "two").Comment.ID
+	for _, c := range []struct {
+		args []string
+		want string // in the output
+	}{
+		{[]string{"ls"}, "Filed in the global tracker"},
+		{[]string{"search", "global"}, "Filed in the global tracker"},
+		{[]string{"board"}, "Filed in the global tracker"},
+		{[]string{"tags"}, "area:x\t1"},
+		{[]string{"show", id}, "Filed from another folder"},
+		{[]string{"edit", id, "--title", "Changed"}, id},
+		{[]string{"retract", id, first, "--reason", "wrong"}, first},
+		{[]string{"purge", id, second}, second},
+		{[]string{"milestone", "new", "v1", "One"}, "v1"},
+		{[]string{"milestone", "edit", "v1", "--title", "First"}, "v1"},
+		{[]string{"milestones"}, "First"},
+	} {
+		if code, out, errOut := g.work.run(c.args...); code != 0 || !strings.Contains(out, c.want) {
+			t.Fatalf("%q: exit %d, %q, %q, want %q", c.args, code, out, errOut, c.want)
+		}
 	}
-	if code, out, errOut := g.work.run("ls"); code != 0 || strings.Count(out, "\n") != 2 {
-		t.Fatalf("ls: exit %d, %q, %q", code, out, errOut)
+
+	// The writes are in the global tracker, and none is in the folder that the commands ran in.
+	if got := g.global.issue("show", id); got.Title != "Changed" {
+		t.Errorf("show in the global tracker: %+v", got)
 	}
-	if code, out, _ := g.work.run("search", "global"); code != 0 || !strings.HasPrefix(out, "0123\t") {
-		t.Fatalf("search: exit %d, %q", code, out)
+	if cs := g.global.comments(id, "--retracted"); len(cs) != 1 || cs[0].ID != first || cs[0].Retracted == nil {
+		t.Errorf("comments in the global tracker: %+v, want only %s, retracted", cs, first)
 	}
-	if code, _, errOut := g.work.run("comment", got.ID, "--kind", "result", "done"); code != 0 {
-		t.Fatalf("comment: exit %d: %s", code, errOut)
+	if f := g.global.milestoneFile("v1"); !strings.Contains(f, "title: First\n") {
+		t.Errorf("milestone in the global tracker: %q", f)
 	}
-	if code, _, errOut := g.work.run("milestone", "new", "v1", "One"); code != 0 {
-		t.Fatalf("milestone new: exit %d: %s", code, errOut)
+	if code, _, errOut := g.work.run("rm", id); code != 0 {
+		t.Fatalf("rm: exit %d: %s", code, errOut)
 	}
-	if _, err := os.Stat(filepath.Join(g.global.dir, ".cairn", "milestones", "v1.md")); err != nil {
-		t.Fatalf("milestone new did not write to the global tracker: %v", err)
-	}
-	if code, out, _ := g.work.run("tags"); code != 0 || out != "" {
-		t.Fatalf("tags: exit %d, %q", code, out)
+	g.global.wantError(4, "not_found", "show", id)
+	if left, err := os.ReadDir(g.work.dir); err != nil || len(left) != 0 {
+		t.Errorf("left in the working folder: %v, %v", left, err)
 	}
 }
 
@@ -128,19 +146,21 @@ func TestNoGlobalTracker(t *testing.T) {
 	}
 }
 
-// $XDG_CONFIG_HOME, when it is an absolute path, is the config folder instead of $HOME/.config. A relative one is
-// ignored, as the XDG Base Directory spec says.
+// $XDG_CONFIG_HOME, when it is an absolute path, is the config folder instead of $HOME/.config, also when each holds a
+// config that names a tracker of its own. A relative one is ignored, as the XDG Base Directory spec says.
 func TestXDGConfigHome(t *testing.T) {
 	g := newGlobalSetup(t)
+	other := newTracker(t)
+	other.issue("new", "Filed in the XDG tracker")
 	xdg := t.TempDir()
 	g.work.env["XDG_CONFIG_HOME"] = xdg
 	g.work.wantError(1, "no_tracker", "ls")
-	writeUserConfig(t, xdg, "---\ntracker: "+g.global.dir+"\n---\n")
-	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasPrefix(out, "0123\t") {
+	writeUserConfig(t, xdg, "---\ntracker: "+other.dir+"\n---\n")
+	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasSuffix(out, "\tFiled in the XDG tracker\n") {
 		t.Fatalf("ls: exit %d, %q, %q", code, out, errOut)
 	}
 	g.work.env["XDG_CONFIG_HOME"] = "relative/config"
-	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasPrefix(out, "0123\t") {
+	if code, out, errOut := g.work.run("ls"); code != 0 || !strings.HasSuffix(out, "\tFiled in the global tracker\n") {
 		t.Fatalf("ls with a relative XDG_CONFIG_HOME: exit %d, %q, %q", code, out, errOut)
 	}
 }
@@ -254,57 +274,6 @@ func TestDirFlagErrors(t *testing.T) {
 	// After "--", -C is a plain argument.
 	if code, out, errOut := g.work.run("search", "--", "-C"); code != 0 || out != "" {
 		t.Fatalf("search -- -C: exit %d, %q, %q", code, out, errOut)
-	}
-}
-
-// Every command that reads or writes a tracker reaches the global one, not only the ones above.
-func TestGlobalTrackerEveryCommand(t *testing.T) {
-	g := newGlobalSetup(t)
-	id := g.work.issue("new", "To change").ID
-	commentID := func() string {
-		_, data, _ := g.work.json("comment", id, "--kind", "result", "done")
-		var got struct {
-			Comment struct {
-				ID string `json:"id"`
-			} `json:"comment"`
-		}
-		if err := json.Unmarshal(data, &got); err != nil || got.Comment.ID == "" {
-			t.Fatalf("comment: %s", data)
-		}
-		return got.Comment.ID
-	}
-	first, second := commentID(), commentID()
-	for _, args := range [][]string{
-		{"show", id},
-		{"edit", id, "--title", "Changed"},
-		{"retract", id, first, "--reason", "wrong"},
-		{"purge", id, second},
-		{"milestone", "new", "v2", "Two"},
-		{"milestone", "edit", "v2", "--title", "Second"},
-		{"milestones"},
-		{"rm", id},
-	} {
-		if code, _, errOut := g.work.run(args...); code != 0 {
-			t.Fatalf("%q: exit %d: %s", args, code, errOut)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(g.global.dir, ".cairn", "issues", id)); !os.IsNotExist(err) {
-		t.Fatalf("rm did not remove the issue from the global tracker: %v", err)
-	}
-	if code, out, _ := g.global.run("milestones"); code != 0 || !strings.Contains(out, "Second") {
-		t.Fatalf("milestone edit did not reach the global tracker: %q", out)
-	}
-}
-
-// With a config in both places, naming different trackers, $XDG_CONFIG_HOME's wins.
-func TestXDGConfigHomeWinsOverHome(t *testing.T) {
-	g := newGlobalSetup(t)
-	other := newTracker(t)
-	xdg := t.TempDir()
-	writeUserConfig(t, xdg, "---\ntracker: "+other.dir+"\n---\n")
-	g.work.env["XDG_CONFIG_HOME"] = xdg
-	if code, out, errOut := g.work.run("ls"); code != 0 || out != "" {
-		t.Fatalf("ls: exit %d, %q, %q: want the empty tracker $XDG_CONFIG_HOME names", code, out, errOut)
 	}
 }
 

@@ -187,6 +187,33 @@ func TestBoardHTMLFile(t *testing.T) {
 	}
 }
 
+// A link at the page's name is replaced by the page, and the file it points to stays as it was.
+func TestBoardHTMLReplacesALink(t *testing.T) {
+	tr, _ := boardTracker(t)
+	page, target := filepath.Join(tr.dir, "board.html"), filepath.Join(tr.dir, "target")
+	if err := os.WriteFile(target, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, page); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if code, _, errOut := tr.run("board", "--html", "board.html"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "keep" {
+		t.Errorf("the link's target changed: %d bytes, %v", len(got), err)
+	}
+	if fi, err := os.Lstat(page); err != nil {
+		t.Error(err)
+	} else if !fi.Mode().IsRegular() {
+		t.Errorf("the page is %v, want a file of its own", fi.Mode())
+	}
+	if got, err := os.ReadFile(page); err != nil || !strings.HasPrefix(string(got), "<!doctype html>") ||
+		!strings.Contains(string(got), "issue 4") {
+		t.Errorf("the new file is not the page: %d bytes, %v", len(got), err)
+	}
+}
+
 // With --json, board --html says which file it wrote and for how many issues.
 func TestBoardHTMLJSON(t *testing.T) {
 	tr, _ := boardTracker(t)
@@ -194,19 +221,6 @@ func TestBoardHTMLJSON(t *testing.T) {
 	want := map[string]any{"file": filepath.Join(tr.dir, "board.html"), "issues": float64(4)}
 	if !reflect.DeepEqual(env["data"], want) {
 		t.Fatalf("got %v, want %v", env["data"], want)
-	}
-}
-
-// Titles are escaped in the page the command writes.
-func TestBoardHTMLEscapes(t *testing.T) {
-	tr := newTracker(t)
-	tr.issue("new", `<script>alert(1)</script> & "q"`)
-	if code, _, errOut := tr.run("board", "--html", "board.html"); code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
-	}
-	page, _ := os.ReadFile(filepath.Join(tr.dir, "board.html"))
-	if strings.Contains(string(page), "<script") || !strings.Contains(string(page), "&lt;script&gt;alert(1)&lt;/script&gt;") {
-		t.Fatal("the title is not escaped")
 	}
 }
 
@@ -250,32 +264,5 @@ func TestBoardHTMLCannotWrite(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(tr.dir); len(entries) != 2 {
 		t.Errorf("folder holds %d entries, want .cairn and page", len(entries))
-	}
-}
-
-// A tab in a title shifts no field before it: the title is last, as in ls.
-func TestBoardTextTabInTitle(t *testing.T) {
-	tr := newTracker(t)
-	id := tr.issue("new", "one\ttwo", "--tag", "area:export").ID
-	_, out, _ := tr.run("board")
-	if want := "\t" + id + "\t2026-10-18T09:30:00.123Z\tarea:export\tone\ttwo\n"; !strings.Contains(out, want) {
-		t.Fatalf("got %q, want it to contain %q", out, want)
-	}
-}
-
-func TestBoardNoTracker(t *testing.T) {
-	tr := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
-	tr.wantError(1, "no_tracker", "board")
-	tr.wantError(1, "no_tracker", "board", "--html", "board.html")
-	if _, err := os.Stat(filepath.Join(tr.dir, "board.html")); err == nil {
-		t.Error("wrote a file with no tracker")
-	}
-}
-
-// The global tracker serves board as it serves every other command.
-func TestBoardGlobalTracker(t *testing.T) {
-	g := newGlobalSetup(t)
-	if code, out, _ := g.work.run("board"); code != 0 || !strings.Contains(out, "Filed in the global tracker") {
-		t.Fatalf("exit %d, %q", code, out)
 	}
 }

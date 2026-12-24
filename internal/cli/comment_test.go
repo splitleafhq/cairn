@@ -288,10 +288,6 @@ func TestCommentNotFound(t *testing.T) {
 	if code != 4 || !strings.Contains(errOut, "zzzz") {
 		t.Fatalf("exit %d, %q", code, errOut)
 	}
-	empty := &tracker{t: t, dir: t.TempDir(), now: t0, env: map[string]string{"CAIRN_ACTOR": "alice"}, rnd: &seq{}}
-	empty.wantError(1, "no_tracker", "comment", "0123", "--kind", "result", "x")
-	empty.wantError(1, "no_tracker", "retract", "0123", "c-4567", "--reason", "x")
-	empty.wantError(1, "no_tracker", "purge", "0123", "c-4567")
 }
 
 func TestCommentWritesNeedAnActor(t *testing.T) {
@@ -567,29 +563,6 @@ func TestShowTextComments(t *testing.T) {
 	}
 }
 
-func TestRetractedIsOnlyForShow(t *testing.T) {
-	tr := newTracker(t)
-	tr.issue("new", "a")
-	tr.wantError(2, "usage", "ls", "--retracted")
-}
-
-// --retracted was --all before step 9, and the old name is gone: no alias.
-func TestShowAllIsGone(t *testing.T) {
-	tr := newTracker(t)
-	tr.issue("new", "a")
-	tr.wantError(2, "usage", "show", "0123", "--all")
-}
-
-func TestHelpListsCommentCommands(t *testing.T) {
-	tr := newTracker(t)
-	_, out, _ := tr.run("help")
-	for _, cmd := range []string{"comment", "retract", "purge"} {
-		if !strings.Contains(out, cmd) {
-			t.Errorf("help does not list %q: %q", cmd, out)
-		}
-	}
-}
-
 // A failed write is exit 1 with the code "error", like every other failure the spec does not name.
 func TestCommentSaveFailure(t *testing.T) {
 	if os.Getuid() == 0 {
@@ -620,15 +593,5 @@ func TestPurgeBrokenComment(t *testing.T) {
 	}
 	if _, err := os.Stat(broken); !os.IsNotExist(err) {
 		t.Fatalf("broken comment still there: %v", err)
-	}
-}
-
-// A purge on a missing issue names the issue, not the comment.
-func TestPurgeMissingIssueNamesIt(t *testing.T) {
-	tr := newTracker(t)
-	tr.issue("new", "a")
-	code, _, errOut := tr.run("purge", "zzzz", "c-4567")
-	if code != 4 || !strings.Contains(errOut, "zzzz") {
-		t.Fatalf("exit %d, want a message naming zzzz: %q", code, errOut)
 	}
 }

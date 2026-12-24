@@ -115,8 +115,9 @@ func TestFormatQuoting(t *testing.T) {
 	}
 }
 
+// A list item can't be empty, hold a list character or a line break, or have outer space, which Parse would trim.
 func TestFormatRejectsBadListItems(t *testing.T) {
-	for _, item := range []string{"", "a,b", "a]", "[a", "a\nb"} {
+	for _, item := range []string{"", "a,b", "a]", "[a", "a\nb", " a", "a ", " ", "\ta"} {
 		if _, err := Format([]Field{{Key: "t", List: []string{item}, IsList: true}}, nil); err == nil {
 			t.Errorf("%q: want an error", item)
 		}
@@ -126,15 +127,6 @@ func TestFormatRejectsBadListItems(t *testing.T) {
 func TestFormatRejectsBadKey(t *testing.T) {
 	if _, err := Format([]Field{{Key: "Bad", Value: "x"}}, nil); err == nil {
 		t.Fatal("want an error")
-	}
-}
-
-// Parse trims list items, so an item with outer space would not survive the round trip.
-func TestFormatRejectsSpacedListItems(t *testing.T) {
-	for _, item := range []string{" a", "a ", " ", "\ta"} {
-		if _, err := Format([]Field{{Key: "t", List: []string{item}, IsList: true}}, nil); err == nil {
-			t.Errorf("%q: want an error", item)
-		}
 	}
 }
 

@@ -509,7 +509,7 @@ func TestListIssuesErrors(t *testing.T) {
 func TestBadIDsNeverBecomePaths(t *testing.T) {
 	s := newStore(t)
 	save(t, s, issue("7f3k", t0))
-	for _, bad := range []string{"../7f3k", "7f3k/..", "", "."} {
+	for _, bad := range []string{"../7f3k", "../issues/7f3k", "7f3k/..", "", "."} {
 		if _, _, err := s.LoadIssue(bad); !errors.Is(err, ErrNotFound) {
 			t.Errorf("LoadIssue(%q): %v", bad, err)
 		}

@@ -14,7 +14,7 @@ no editor, JSON on request.
   issues/7f3k/issue.md     one folder per issue
   issues/7f3k/c-x9k2.md    one file per comment
   milestones/v0.4.md       one file per milestone
-  .index/                  search cache, gitignored, rebuilt from the files
+  .index/                  title vectors from the embeddings endpoint, gitignored, fetched again when missing
   .gitignore               keeps .index/ and the temporary files of writes out of git
 ```
 
@@ -85,6 +85,8 @@ tracker: /home/test-agent/notes
   `.cairn` folder are then an error (exit 1) that names the file.
 - `cairn init` makes `.cairn` in the folder it runs in, or in `-C <dir>`, and never looks at the global tracker.
 - Not yet: an environment variable that overrides the user config file.
+
+## File formats
 
 ### Issue
 ```
@@ -157,7 +159,8 @@ comment_max_words: 150
 ```
 Every key is optional. Shown above with the defaults, except that `github_repo`, `embeddings_url`, `embeddings_model`,
 `embeddings_prompt`, `issue_format`, `issue_max_words` and `comment_max_words` are off when absent. `commit` is `true` or
-`false`. The last three are the tracker's writing rules (see "Writing rules" below).
+`false`. The last three are the tracker's writing rules (see "Writing rules" below). `github_repo` is for the GitHub
+sync, which is not built yet: until then no command uses it.
 
 `embeddings_model` is sent to the endpoint as `model`, and is left out when empty. `embeddings_prompt` is put before
 every text before it is embedded, and is empty by default. Some models need one: measured on one tracker, EmbeddingGemma
@@ -165,9 +168,9 @@ put all four known duplicates first with `task: sentence similarity | query: `, 
 value with a space at its end is written in double quotes, as above.
 
 `closed` and `archived` name the statuses that count as closed, finished work, and archived, kept for history but not
-work (see "Closed and archived issues" below). A status in both counts as archived, a name that is not one of the
-`statuses` matches nothing, and an empty list `[]` names none. With the defaults, `done` is closed, and a tracker
-counts issues as archived only once its `statuses` list `archived`.
+work (see "Closed and archived issues" below). A status in both counts as archived, and an empty list `[]` names none.
+The `statuses` don't matter here: an issue whose status is no longer one of them still counts as closed or archived.
+With the defaults, `done` is closed, and `edit` can archive an issue only once the `statuses` list `archived`.
 
 ## IDs
 - Issues: 4 lowercase characters from Crockford's base32 alphabet (`0-9a-z` without `i l o u`), checked against existing
@@ -223,9 +226,10 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   - 1: error;
   - 2: usage;
   - 4: not found (3 is not used).
-- `help` prints a line that says what `--json` prints, one usage line per command, then the rules below, word for
-  word, and then those of the tracker's writing rules that are on, when it is run where Cairn finds a tracker. With `--json` its data is `{"usage": [...], "rules": [...]}`. `help` with any arguments, and `--help` or `-h`
-  on any command before `--`, print the same and exit 0.
+- `help` prints how to call Cairn, where it finds its tracker, what `--json` prints, the flags that every write takes,
+  one usage line per command, then the rules below, word for word. When it is run where Cairn finds a tracker, those of
+  the tracker's writing rules that are on come last. With `--json` its data is `{"usage": [...], "rules": [...]}`.
+  `help` with any arguments, and `--help` or `-h` on any command before `--`, print the same and exit 0.
 
 ## Rules
 An agent with only the binary learns these from `cairn help`:
@@ -254,7 +258,7 @@ An agent with only the binary learns these from `cairn help`:
 - A writer may add three kinds, and `comment` refuses anything else (`pull` also creates kind `github`, below):
   - `evidence` requires `--source`: a URL, a file and line, a log path or a command;
   - `decision` holds the owner's words, quoted;
-  - `result` is what was done: a PR, a commit or test output.
+  - `result` is what was done, a PR, a commit or test output, or for a parked issue what brings it back.
 - `ls --owed` lists the issues whose latest active decision has no active result with a later `at`: what the owner
   approved and nobody has recorded as done. Evidence does not count, and an issue with no decision is not owed. A
   decision that needs nothing built gets a result that says so, and so does a parked issue, naming what brings it back.
@@ -287,12 +291,12 @@ An agent with only the binary learns these from `cairn help`:
   `search` also reads bodies and comments, so run it before `new` too.
 
 ## Similar issues on new
-`new` files and commits the issue, then compares its title with the title of every other issue in the checkout,
-closed ones included (a repeat can be a regression) and archived ones left out. It warns of the nearest 3, highest
-score first, ties by id, and exits 0. It never refuses and has no `--force`: the reader decides. Titles alone are
-compared, because bodies and tags differ between two agents who file the same work; measured on one tracker of about
-930 issues, title embeddings ranked all four known duplicates first, and no score threshold separated them from
-unrelated titles that share a prefix, so none is used. Issues on other branches are not compared.
+`new` files the issue, commits it when commit on write is on, then compares its title with the title of every other
+issue in the checkout, closed ones included (a repeat can be a regression) and archived ones left out. It warns of the
+nearest 3, highest score first, ties by id, and exits 0. It never refuses and has no `--force`: the reader decides.
+Titles alone are compared, because bodies and tags differ between two agents who file the same work; measured on one
+tracker of about 930 issues, title embeddings ranked all four known duplicates first, and no score threshold separated
+them from unrelated titles that share a prefix, so none is used. Issues on other branches are not compared.
 - With `embeddings_url`, the score is the cosine similarity of the titles' vectors, and a warning says
   `similar issue pdev (title meaning 0.68): Agent portal: phone view`. Vectors come from the endpoint in batches, with
   10 seconds for all of them, and are cached in `.cairn/.index/`, keyed by a hash of the url, model, prompt and title.
@@ -300,9 +304,10 @@ unrelated titles that share a prefix, so none is used. Issues on other branches 
   them all; when that fails, `edit` warns `title vector not cached: <error>` and still exits 0.
 - Without it, or when the endpoint fails, the score is `words.Overlap` of the titles: `similar issue jzfa (word
   overlap 0.40): …`. When the endpoint was set and failed, one more warning comes first and says why.
-- When at least one issue is listed, a last warning says what to do with a duplicate. It names the listed issues again,
-  for a caller that keeps only the last line: `if 7dys is the same work as one of the similar issues pdev, jzfa: put
-  what 7dys adds on that issue as evidence, then run: cairn rm 7dys`.
+- When at least one issue is listed, a warning after them says what to do with a duplicate. It names the listed issues
+  again, for a caller that keeps only the last line: `if 7dys is the same work as one of the similar issues pdev, jzfa:
+  put what 7dys adds on that issue as evidence, then run: cairn rm 7dys`. Only `not committed: …`, when the commit
+  failed, comes after it.
 - A score of 0 is not listed. Nothing in the check can make `new` fail.
 - The warnings are the list. `new`'s data stays the issue.
 
@@ -367,8 +372,8 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
   page never needs rewriting when the data changes. It is read-only and has no script. A Content-Security-Policy in
   it allows inline CSS and nothing else: the page loads nothing from the network, and the file works offline.
   Titles and tags are escaped.
-- Not yet: boards of several trackers (`board [dir...]`), grouping by project, `cairn serve`, and a cap on how many
-  cards a terminal board prints.
+- Not yet: boards of several trackers (`board [dir...]`), grouping by project, and a cap on how many cards a terminal
+  board prints.
 
 ## Branches
 - By default, commands read the current checkout only. Only `--branches`, commit on write and `init` (below) run git.
@@ -378,11 +383,13 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
   `origin/HEAD` names, whether or not there is a local branch of that name, else `main`, else `master`. An active
   branch is a local branch, in any worktree, that:
   - is not the default branch or the branch checked out here;
-  - shares history with the default branch, and is not yet merged into it;
+  - shares history with the default branch, and has commits that are not in it. A squash merge doesn't change that:
+    delete the branch after one, or it stays active until its last commit is 14 days old;
   - has a last commit less than 14 days old;
   - changed files in `.cairn/issues/` since it left the default branch.
 - From each active branch, every issue it changed is read whole, the issue and its comments, as its last commit has
   it. Uncommitted work, here or in another worktree, is not seen. An issue the branch removed is left out.
+- With no default branch to compare with, `--branches` is an error.
 - `ls` lists the checkout's issues, then each branch's, marked with the branch name. `show` prints the checkout's
   version, then each branch's under a `=== branch <name> ===` line, so an issue changed on two branches shows both.
 - On a tracker on its own branch (below), `--branches` adds nothing: no other branch holds its issues.
@@ -395,12 +402,14 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
 - It runs in the top folder of the main checkout. When `origin/cairn` holds a tracker, it attaches it with
   `git clone --single-branch --branch cairn`. Otherwise it makes one, with commit on write on, the code's `origin` as
   its remote, and one commit of its files. It never pushes: `git -C .cairn push` shares the writes, and
-  `git -C .cairn pull` brings in other people's.
+  `git -C .cairn pull --rebase` brings in other people's, with your own unpushed ones put after them.
 - A clone that follows one branch has no `origin/cairn` even when the remote has it, so before it makes a tracker it
-  asks the remote. When the branch is there, it stops and names the command that fetches it. It never asks for a
-  password and gives up after about 10 seconds; when it gets no answer, it warns and goes on, so a second tracker is
-  still possible then. A `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`, `GIT_ASKPASS` or `core.askPass` that you have
-  set is used as it is.
+  asks the remote. When the branch is there, it stops and names the command that fetches it. It gives up after about 10
+  seconds; when it gets no answer, it warns and goes on, so a second tracker is still possible then. For this question
+  git and ssh don't prompt for a password by themselves, but what you have set to answer them is used as it is and can
+  prompt: a `GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`, `GIT_ASKPASS`, `core.askPass` or credential helper. Only
+  Git Credential Manager is told not to prompt. Known gap: the `git clone` that attaches a tracker can still prompt for
+  a password on a terminal.
 - The tracker's repository gets the `user.name` and `user.email` that the code repository's own config sets, in its
   file or in one it includes, so its commits have the same author. Settings of one worktree are not read.
 - Both forms of `init` make the tracker in a folder beside it, `.cairn-tmp-init-…`, and move it to `.cairn` when it is
@@ -434,7 +443,7 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
   branch of its own, that is the tracker's own repository, not the code's.
 - A commit is tried once. When it fails (no git, no repository, git's own lock, a hook), the write stands and
   the command succeeds with a warning, unless another writer has already committed the change. The next write to the
-  same issue commits what was left.
+  same issue commits what was left, except a file that git ignores.
 - It commits on the branch checked out, so it suits a tracker kept in a repository of its own, or on a branch of its
   own, where it is on. In a repository that works through pull requests, with the tracker in the tree, leave it off.
 
@@ -454,5 +463,5 @@ still be edited. `comment` keeps a longer comment and warns, since a refusal wou
 - Cairn never pushes on its own. Pushing is the user's call.
 
 ## Not in v0
-Leases or claims on issues; scheduled jobs; a server; hiding GitHub comments that were already posted before being
-retracted.
+Leases or claims on issues; scheduled jobs; a server, such as `cairn serve` for the board; hiding GitHub comments that
+were already posted before being retracted.

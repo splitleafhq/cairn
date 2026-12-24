@@ -107,6 +107,22 @@ func TestInitOwnBranch(t *testing.T) {
 	}
 }
 
+// A repository with no origin, as before its first push, gets a tracker too, with no remote and nothing to warn of.
+func TestInitOwnBranchWithoutOrigin(t *testing.T) {
+	isolateGit(t)
+	tr := &tracker{t: t, dir: t.TempDir(), now: t0, env: map[string]string{"CAIRN_ACTOR": "test-agent"}, rnd: &seq{}}
+	tr.git("init", "-q")
+	tr.write("init", "--own-branch")
+	issueID := tr.write("new", "first")
+	want := "chore(cairn): new " + issueID + " (by test-agent)\nchore(cairn): init\n"
+	if log := tr.git("-C", ".cairn", "log", "--format=%s", "cairn"); log != want {
+		t.Errorf("the log of cairn %q, want %q", log, want)
+	}
+	if remotes := tr.git("-C", ".cairn", "remote"); remotes != "" {
+		t.Errorf("tracker's remotes %q", remotes)
+	}
+}
+
 // Once the branch is pushed, init in a fresh clone refuses to start a second tracker and names the command that
 // attaches the first, and init --own-branch attaches it: a clone of origin/cairn, ignored by the code repository.
 func TestInitOwnBranchAttach(t *testing.T) {
@@ -193,9 +209,9 @@ func TestInitOwnBranchOtherBranch(t *testing.T) {
 	}
 }
 
-// Asking the remote never prompts and never hangs: init warns and goes on. git asks for a password through
-// SSH_ASKPASS, and runs ssh from the PATH, so scripts in their places write down how they were called. A
-// GIT_SSH_COMMAND that the user has set is run as it is.
+// Asking the remote never hangs, and git and ssh don't prompt by themselves: init warns and goes on. git asks for a
+// password through SSH_ASKPASS, and runs ssh from the PATH, so scripts in their places write down how they were called.
+// An ssh command or an askpass program that the user has set is run as it is, so that one can prompt.
 func TestInitOwnBranchAsksQuietly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-ins are shell scripts")
@@ -219,19 +235,23 @@ func TestInitOwnBranchAsksQuietly(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 	for _, c := range []struct {
-		name, url, sshCommand string
-		wait                  time.Duration
-		called, notCalled     string // what the stand-ins' log holds, and what it does not
+		name, url         string
+		set, to           string // a variable or a git setting that the user has set
+		wait              time.Duration
+		called, notCalled string // what the stand-ins' log holds, and what it does not
 	}{
-		{"password", srv.URL + "/locked.git", "", old, "", "askpass"},
-		{"ssh", "ssh://test.invalid/x.git", "", old, "ssh -o BatchMode=yes", "askpass"},
-		{"own ssh command", "ssh://test.invalid/x.git", "own-ssh -v", old, "own-ssh -v", "BatchMode"},
-		{"no answer", srv.URL + "/silent.git", "", 200 * time.Millisecond, "", "askpass"},
+		{"password", srv.URL + "/locked.git", "", "", old, "", "askpass"},
+		{"own askpass", srv.URL + "/locked.git", "core.askPass", "own-askpass", old, "own-askpass Username", "BatchMode"},
+		{"ssh", "ssh://test.invalid/x.git", "", "", old, "ssh -o BatchMode=yes", "askpass"},
+		{"own ssh command", "ssh://test.invalid/x.git", "GIT_SSH_COMMAND", "own-ssh -v", old, "own-ssh -v", "BatchMode"},
+		{"own ssh setting", "ssh://test.invalid/x.git", "core.sshCommand", "own-ssh -v", old, "own-ssh -v", "BatchMode"},
+		{"own ssh program", "ssh://test.invalid/x.git", "GIT_SSH", "own-ssh", old, "own-ssh", "BatchMode"},
+		{"no answer", srv.URL + "/silent.git", "", "", 200 * time.Millisecond, "", "askpass"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tr := codeClone(t)
 			bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
-			for _, name := range []string{"ssh", "own-ssh", "askpass"} {
+			for _, name := range []string{"ssh", "own-ssh", "askpass", "own-askpass"} {
 				script := "#!/bin/sh\necho " + name + " \"$@\" >> '" + log + "'\nexit 1\n"
 				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 					t.Fatal(err)
@@ -239,12 +259,15 @@ func TestInitOwnBranchAsksQuietly(t *testing.T) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("SSH_ASKPASS", filepath.Join(bin, "askpass"))
-			for _, k := range []string{"GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND"} {
+			for _, k := range []string{"GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "http_proxy", "all_proxy", "ALL_PROXY"} {
 				t.Setenv(k, "")
 				os.Unsetenv(k)
 			}
-			if c.sshCommand != "" {
-				t.Setenv("GIT_SSH_COMMAND", c.sshCommand)
+			switch {
+			case strings.HasPrefix(c.set, "GIT_"):
+				t.Setenv(c.set, c.to)
+			case c.set != "":
+				tr.git("config", c.set, c.to)
 			}
 			tr.git("remote", "set-url", "origin", c.url)
 			originWait = c.wait
@@ -463,9 +486,13 @@ func TestOwnBranchBranches(t *testing.T) {
 }
 
 // A setup step that fails in the tracker's repository, here git init, is an error that leaves no .cairn behind, so
-// init --own-branch runs again once the cause is gone.
+// init --own-branch runs again once the cause is gone. The lines that were in .git/info/exclude stay, both times.
 func TestInitOwnBranchSetupFails(t *testing.T) {
 	tr := codeClone(t)
+	exclude := filepath.Join(tr.dir, ".git", "info", "exclude")
+	if err := os.WriteFile(exclude, []byte("*.log\nlocal/"), 0o644); err != nil { // no line break at the end
+		t.Fatal(err)
+	}
 	root := filepath.Dir(tr.dir)
 	bad, global := filepath.Join(root, "bad"), filepath.Join(root, "global")
 	// A config that git reads only in a repository at .cairn, and cannot parse, so git init there fails.
@@ -478,13 +505,16 @@ func TestInitOwnBranchSetupFails(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	tr.wantError(1, "error", "init", "--own-branch")
 	noCairn(t, tr.dir)
-	if tr.excludes("/.cairn") {
-		t.Error("a failed init left /.cairn ignored")
+	if text, err := os.ReadFile(exclude); err != nil || string(text) != "*.log\nlocal/\n" {
+		t.Errorf("info/exclude after a failed init %q, %v", text, err)
 	}
 
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	if code, out, errOut := tr.run("init", "--own-branch"); code != 0 || errOut != "" {
 		t.Fatalf("init --own-branch again: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if text, err := os.ReadFile(exclude); err != nil || string(text) != "*.log\nlocal/\n/.cairn\n" {
+		t.Errorf("info/exclude after init %q, %v", text, err)
 	}
 }
 

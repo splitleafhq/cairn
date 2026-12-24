@@ -87,8 +87,8 @@ func TestLsHidesArchived(t *testing.T) {
 	}
 }
 
-// The config's closed and archived lists name the statuses that count as each. A status in both counts as archived,
-// and a name that is not one of the statuses matches nothing.
+// The config's closed and archived lists name the statuses that count as each. A status in both counts as archived.
+// The statuses list has no say in it: an issue whose status left that list still counts as closed or archived.
 func TestClosedAndArchivedFromConfig(t *testing.T) {
 	tr := newTracker(t)
 	tr.writeConfig("---\nstatuses: [todo, done, finished, wontfix, old]\nclosed: [finished, wontfix, gone]\n" +
@@ -112,6 +112,10 @@ func TestClosedAndArchivedFromConfig(t *testing.T) {
 	} {
 		checkRows(t, tr, c.args, c.rows)
 	}
+
+	tr.writeConfig("---\nstatuses: [todo, done]\nclosed: [finished]\narchived: [old]\n---\n")
+	checkRows(t, tr, []string{"ls"}, []string{ids[0], ids[1], ids[3]})
+	checkRows(t, tr, []string{"ls", "--closed"}, ids[:4])
 
 	// Empty lists hide nothing, so ls lists every issue, as it did before closed and archived existed.
 	tr.writeConfig("---\nstatuses: [todo, done, old]\nclosed: []\narchived: []\n---\n")
@@ -141,6 +145,21 @@ func TestShowArchived(t *testing.T) {
 		if got := tr.issue("show", ids[n]); got.ID != ids[n] || got.Status != want {
 			t.Errorf("show %s: %+v", ids[n], got)
 		}
+	}
+}
+
+// tags and milestones count every issue, closed and archived ones included.
+func TestCountsTakeEveryIssue(t *testing.T) {
+	tr := newTracker(t)
+	tr.writeConfig(archivedConfig)
+	for _, id := range tr.statuses("open", "done", "archived") {
+		tr.issue("edit", id, "--tag", "area:x", "--milestone", "v1")
+	}
+	if code, out, _ := tr.run("tags"); code != 0 || out != "area:x\t3\n" {
+		t.Errorf("tags: exit %d, %q", code, out)
+	}
+	if code, out, _ := tr.run("milestones"); code != 0 || out != "v1\t\t3\t\n" {
+		t.Errorf("milestones: exit %d, %q", code, out)
 	}
 }
 

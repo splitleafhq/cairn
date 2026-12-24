@@ -2,7 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,6 +73,30 @@ func TestHelpJSON(t *testing.T) {
 	want := map[string][]string{"usage": helpUsage, "rules": helpRules}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// The rules help gives are the list under "## Rules" in docs/spec.md, word for word.
+func TestHelpRulesAreTheSpecs(t *testing.T) {
+	spec, err := os.ReadFile(filepath.Join("..", "..", "docs", "spec.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(strings.ReplaceAll(string(spec), "\r\n", "\n"), "\n## Rules\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	_, list, _ := strings.Cut(section, "\n- ")
+	want := strings.Split(strings.TrimSpace(list), "\n- ")
+
+	empty := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
+	_, data, _ := empty.json("help")
+	var got struct {
+		Rules []string `json:"rules"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Rules, want) {
+		t.Errorf("help  %q\nspec  %q", got.Rules, want)
 	}
 }
 

@@ -16,6 +16,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/splitleafhq/cairn/internal/model"
+	"github.com/splitleafhq/cairn/internal/store"
 )
 
 // embedServer stands in for an OpenAI-compatible /v1/embeddings endpoint. It answers with the vector listed for
@@ -27,6 +30,7 @@ type embedServer struct {
 	vectors  map[string][]float64
 	requests int
 	inputs   int
+	largest  int // the most inputs in one request
 	models   []string
 	status   int    // when not 0, the status every request gets
 	reply    string // when not "", the body of a 200 reply
@@ -48,6 +52,7 @@ func newEmbedServer(t *testing.T, vectors map[string][]float64) *embedServer {
 		defer e.mu.Unlock()
 		e.requests++
 		e.inputs += len(req.Input)
+		e.largest = max(e.largest, len(req.Input))
 		e.models = append(e.models, req.Model)
 		switch {
 		case e.status != 0:
@@ -182,6 +187,39 @@ func TestNewListsSimilarByMeaning(t *testing.T) {
 	}
 	if !slices.Equal(srv.models, []string{"test-model"}) {
 		t.Errorf("models sent: %q", srv.models)
+	}
+}
+
+// The endpoint gets at most 64 titles in one request, and a title in a later request still gets its own vector.
+func TestNewFetchesVectorsInBatches(t *testing.T) {
+	srv := newEmbedServer(t, map[string][]float64{"Export drops final row": {1, 0, 0}, "title 5": {0.8, 0.6, 0},
+		"title 65": {0.96, 0.28, 0}})
+	tr := newTracker(t)
+	tr.setConfig("embeddings_url: " + srv.url() + "\n")
+	s, err := store.Find(tr.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range 67 {
+		i := model.Issue{ID: fmt.Sprintf("%04d", n), Title: fmt.Sprintf("title %d", n), Status: "open", Created: t0, Updated: t0}
+		if err := s.SaveIssue(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, got, warnings, _ := tr.filed("Export drops final row")
+	want := []string{
+		similarLine("0065", "title meaning", 0.96, "title 65"),
+		similarLine("0005", "title meaning", 0.80, "title 5"),
+		actionLine(got.ID, "0065", "0005"),
+	}
+	if code != 0 || !reflect.DeepEqual(warnings, want) {
+		t.Errorf("exit %d, warnings\ngot  %q\nwant %q", code, warnings, want)
+	}
+	if requests, inputs := srv.counts(); requests != 2 || inputs != 68 {
+		t.Errorf("%d titles in %d requests, want 68 in 2", inputs, requests)
+	}
+	if srv.largest > 64 {
+		t.Errorf("%d titles in one request, want at most 64", srv.largest)
 	}
 }
 
@@ -346,6 +384,41 @@ func TestNewCachesTitleVectors(t *testing.T) {
 		if strings.HasPrefix(w, "embeddings unavailable") {
 			t.Errorf("a damaged cache must not be an error: %q", warnings)
 		}
+	}
+}
+
+// edit --title keeps the new title when its vector can't be fetched, or can't be written to the cache, and a warning
+// says why.
+func TestEditWarnsWhenTheVectorIsNotCached(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int    // what the endpoint answers, or 0 for the vectors
+		index  string // when not "", a file with this text is where the cache's folder goes
+		want   string // in the warning
+	}{
+		{"endpoint down", http.StatusBadGateway, "", "502 Bad Gateway"},
+		{"cache cannot be written", 0, "a file", ".index"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newEmbedServer(t, nil)
+			srv.status = c.status
+			tr := newTracker(t)
+			tr.setConfig("embeddings_url: " + srv.url() + "\n")
+			id := tr.seed("test-seed", "")
+			if c.index != "" {
+				if err := os.WriteFile(filepath.Join(tr.dir, ".cairn", ".index"), []byte(c.index), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, _, errOut := tr.run("edit", id, "--title", "test-renamed")
+			if code != 0 || strings.Count(errOut, "\n") != 1 ||
+				!strings.HasPrefix(errOut, "cairn: warning: title vector not cached: ") || !strings.Contains(errOut, c.want) {
+				t.Errorf("exit %d, stderr %q, want one warning with %q", code, errOut, c.want)
+			}
+			if got := tr.issue("show", id); got.Title != "test-renamed" {
+				t.Errorf("title %q", got.Title)
+			}
+		})
 	}
 }
 

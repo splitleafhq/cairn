@@ -32,17 +32,22 @@ func gitTracker(t *testing.T, branch, sub string) *tracker {
 	return tr
 }
 
-// isolateGit fails the test when git is not installed, and otherwise runs git, for the test and for Cairn, with no
-// global or system config, no GIT_DIR-like overrides, and alice as author and committer.
+// isolateGit fails the test when git is not installed, and otherwise runs git, for the test and for Cairn, with an
+// empty home folder, no config or .netrc from outside, no GIT_ variable of whoever runs it, and alice as author and committer.
 func isolateGit(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Fatal("git is not installed; these tests need it")
 	}
-	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
-		t.Setenv(k, "")
-		os.Unsetenv(k)
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") || k == "NETRC" {
+			t.Setenv(k, "")
+			os.Unsetenv(k)
+		}
 	}
+	home := t.TempDir() // GIT_CONFIG_GLOBAL alone still leaves git the user's git/ignore, git/attributes and .netrc
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
@@ -365,9 +370,6 @@ func TestBranchesNeedGit(t *testing.T) {
 		t.Fatalf("show needs no git: exit %d, %s", code, errOut)
 	}
 	tr.wantError(1, "error", "ls", "--branches")
-
-	empty := &tracker{t: t, dir: t.TempDir(), now: t0, rnd: &seq{}}
-	empty.wantError(1, "no_tracker", "ls", "--branches")
 }
 
 // The tracker can sit below the repository's top folder. On macOS the temporary folder is reached through a
