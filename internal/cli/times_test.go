@@ -38,10 +38,13 @@ func TestTimesHaveOneWidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, show, _ := tr.run("show", i.ID, "--retracted")
-	for name, text := range map[string]string{"issue.md": string(issueFile), "show": show} {
-		for _, line := range []string{"created: 2026-10-18T09:30:00.000Z\n", "updated: 2026-10-18T09:30:00.000Z\n"} {
-			if !strings.Contains(text, line) {
-				t.Errorf("%s: no %q in\n%s", name, line, text)
+	for name, c := range map[string]struct{ text, updated string }{
+		"issue.md": {string(issueFile), "2026-10-18T09:30:00.000Z"},
+		"show":     {show, "2026-10-18T09:30:00.710Z"}, // the retraction is the last change
+	} {
+		for _, line := range []string{"created: 2026-10-18T09:30:00.000Z\n", "updated: " + c.updated + "\n"} {
+			if !strings.Contains(c.text, line) {
+				t.Errorf("%s: no %q in\n%s", name, line, c.text)
 			}
 		}
 	}
