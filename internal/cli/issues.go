@@ -246,6 +246,7 @@ func runShow(c *call) (output, error) {
 		}
 		return output{commentData(comments[n]), commentText(comments[n])}, nil
 	}
+	i.Updated = i.LastChange(comments)
 	comments, leftOut := c.visible(comments, limit, "")
 	return output{showData(i, comments), showText(i, comments, leftOut)}, nil
 }
@@ -273,6 +274,7 @@ func showBranches(c *call, s *store.Store, issueID string, limit int) (output, e
 	data := make([]showBranchJSON, len(versions))
 	var text strings.Builder
 	for n, v := range versions {
+		v.issue.Updated = v.issue.LastChange(v.comments)
 		comments, leftOut := c.visible(v.comments, limit, v.branch)
 		data[n] = showBranchJSON{showData(v.issue, comments), v.branch}
 		if n > 0 {

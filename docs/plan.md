@@ -29,6 +29,18 @@ Reasons that the spec doesn't give. Each measurement is from when the step was b
 - `ls --owed` follows one-word state filters: Taskwarrior's READY and OVERDUE virtual tags, beads' `bd list --overdue`,
   and `--closed` and `--archived` here.
 
+### When an issue last changed
+- Cairn used to print the time of the last edit of `issue.md`, which hid most of the work. On a real tracker it was too
+  old for 251 of 267 open issues, by 15 days at the median, and 10 issues seemed changed on a day when 60 were.
+- GitHub moves an issue's `updated_at` when a comment comes in, and git-bug's `EditTime` is the time of the last
+  operation, a comment included.
+- The time is worked out from the comments when it is printed. Writing it to `issue.md` with each comment would make two
+  branches that comment on one issue conflict.
+- `ls` prints no time in its text, so it reads no comments for it. With 1,516 issues and 14,800 comments, `ls --all
+  --json` went from 42 to 155 ms and `board` from 41 to 354 ms, on a busy machine.
+- `--updated-since` includes the moment it names, as GitLab's `updated_after` does. It is not called `--since`, which
+  beside `--due-before` doesn't say since what.
+
 ### At most 30 rows
 Reading isn't the problem: at 10,000 issues `ls` took under 0.4 s and `search` about 1 s. Output is: there, `ls --json`
 printed 2.7 MB, and a tracker of 672 issues already printed 195 KB. `pull` will bring in issues by the hundred.

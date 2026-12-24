@@ -83,10 +83,11 @@ func runLs(c *call) (output, error) {
 			return output{}, err
 		}
 	}
-	rows := make([]branchVersion, len(issues))
-	for n, i := range issues {
-		rows[n] = branchVersion{issue: i}
+	since, bySince, err := c.updatedSince()
+	if err != nil {
+		return output{}, err
 	}
+	rows := checkoutRows(issues)
 	withBranches := c.switches[flagBranches]
 	if withBranches {
 		versions, err := c.branchIssues(s, "")
@@ -106,28 +107,23 @@ func runLs(c *call) (output, error) {
 			slices.ContainsFunc(tags, func(t string) bool { return !slices.Contains(i.Tags, t) }) ||
 			byDue && (i.Due == "" || i.Due >= dueBefore)
 	})
-	if c.switches[flagOwed] {
-		// A branch version carries its comments; the checkout's are read only for the rows the other filters kept.
-		// The checkout's rows come first.
-		var issueIDs []string
-		for _, v := range rows {
-			if v.branch == "" {
-				issueIDs = append(issueIDs, v.issue.ID)
-			}
-		}
-		isOwed := make([]bool, len(rows))
-		if err := s.EachComments(issueIDs, func(n int, comments []model.Comment) { isOwed[n] = owed(comments) }); err != nil {
+	byOwed := c.switches[flagOwed]
+	if byOwed || bySince {
+		rows, err = readRows(s, rows, func(v branchVersion, comments []model.Comment) bool {
+			return (!byOwed || owed(comments)) && (!bySince || !v.issue.Updated.Before(since))
+		})
+		if err != nil {
 			return output{}, err
 		}
-		kept := rows[:0]
-		for n, v := range rows {
-			if isOwed[n] || v.branch != "" && owed(v.comments) {
-				kept = append(kept, v)
-			}
-		}
-		rows = kept
 	}
 	rows = keep(c, rows, limit, true)
+	if c.switches[flagJSON] && !byOwed && !bySince {
+		// Only the data has the updated time, so the text of a plain ls reads no comments.
+		rows, err = readRows(s, rows, anyRow)
+		if err != nil {
+			return output{}, err
+		}
+	}
 	data := make([]lsJSON, len(rows))
 	var text strings.Builder
 	for n, v := range rows {
@@ -142,6 +138,62 @@ func runLs(c *call) (output, error) {
 		text.WriteString(line("%s", strings.Join(row, "\t")))
 	}
 	return output{data, text.String()}, nil
+}
+
+// updatedSince is --updated-since: a date, for its first moment in UTC, or a time.
+func (c *call) updatedSince() (since time.Time, given bool, err error) {
+	v, given := c.given(flagUpdatedSince)
+	if !given {
+		return time.Time{}, false, nil
+	}
+	for _, layout := range []string{model.DateLayout, time.RFC3339} {
+		if since, err = time.Parse(layout, v); err == nil {
+			return since, true, nil
+		}
+	}
+	return time.Time{}, true, usageError(fmt.Sprintf("--%s must be a date such as 2026-10-17 or a time such as "+
+		"2026-10-17T19:20:00Z, not %q", flagUpdatedSince, v))
+}
+
+// checkoutRows are the rows of the checkout's own issues, without their comments.
+func checkoutRows(issues []model.Issue) []branchVersion {
+	rows := make([]branchVersion, len(issues))
+	for n, i := range issues {
+		rows[n] = branchVersion{issue: i}
+	}
+	return rows
+}
+
+// anyRow is the want of readRows for every row.
+func anyRow(branchVersion, []model.Comment) bool { return true }
+
+// readRows reads the comments of rows, sets each issue's updated time to its last change, and returns the rows that
+// want keeps. The checkout's rows come first; a branch version has its comments already. An issue of the checkout that
+// another process removed since it was listed is left out.
+func readRows(s *store.Store, rows []branchVersion, want func(v branchVersion, comments []model.Comment) bool) ([]branchVersion, error) {
+	wanted := make([]bool, len(rows))
+	read := func(n int, comments []model.Comment) {
+		rows[n].issue.Updated = rows[n].issue.LastChange(comments)
+		wanted[n] = want(rows[n], comments)
+	}
+	var issueIDs []string
+	for n, v := range rows {
+		if v.branch == "" {
+			issueIDs = append(issueIDs, v.issue.ID)
+		} else {
+			read(n, v.comments)
+		}
+	}
+	if err := s.EachComments(issueIDs, read); err != nil {
+		return nil, err
+	}
+	kept := rows[:0]
+	for n, v := range rows {
+		if wanted[n] {
+			kept = append(kept, v)
+		}
+	}
+	return kept, nil
 }
 
 func runTags(c *call) (output, error) {
@@ -198,6 +250,7 @@ func runSearch(c *call) (output, error) {
 	docs := make([]searchDoc, len(issues))
 	err = s.EachComments(issueIDs, func(n int, comments []model.Comment) {
 		docs[n] = newSearchDoc(issues[n], comments, terms)
+		docs[n].issue.Updated = issues[n].LastChange(comments)
 	})
 	if err != nil {
 		return output{}, err

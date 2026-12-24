@@ -43,7 +43,7 @@ var commandUsage = []string{
 	`edit <id> [--title t] [--body text | --body-file <file>] [--status s] [--tag +t|-t]... [--milestone m] [--due YYYY-MM-DD]`,
 	`rm <id>`,
 	`show <id> [<comment> | [--retracted] [--branches] [--limit N]]`,
-	`ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD] [--branches] [--limit N | --all]`,
+	`ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD] [--updated-since YYYY-MM-DD[THH:MM:SSZ]] [--branches] [--limit N | --all]`,
 	`comment <id> --kind evidence|decision|result [--source s] ("text" | --body-file <file>)`,
 	`retract <id> <comment> --reason "text" [--disproved-by <comment>]`,
 	`purge <id> <comment>`,

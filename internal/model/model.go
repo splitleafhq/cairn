@@ -127,6 +127,20 @@ type Issue struct {
 	Body      string
 }
 
+// LastChange is when the issue last changed, given all its comments: the latest of Updated, which is the last edit, and
+// the times they were added and retracted. A comment never changes issue.md, so Updated alone misses it.
+func (i Issue) LastChange(comments []Comment) time.Time {
+	last := i.Updated
+	for _, c := range comments {
+		for _, t := range []time.Time{c.At, c.RetractedAt} {
+			if t.After(last) {
+				last = t
+			}
+		}
+	}
+	return last
+}
+
 // Comment is one c-<id>.md file in an issue folder. Required keys: id, kind, by, at. The others are left out of the
 // file when empty.
 type Comment struct {
