@@ -3,8 +3,8 @@
 Cairn is an issue tracker for coding agents first and people second. Issues live as markdown files in a `.cairn/`
 folder inside the repository they belong to, committed with the code or on a branch of their own (below), or in one
 global tracker for work outside any repository's tracker. One `cairn`
-command, installed once per machine, reads and writes them. An agent can do everything without a person: no prompts,
-no editor, JSON on request.
+command, installed once per machine, reads and writes them. An agent can do everything without a person: no
+prompts of its own, no editor, JSON on request.
 
 ## Storage
 
@@ -204,8 +204,8 @@ later steps of [plan.md](plan.md). Until then they exit 2, a usage error. `cairn
   the title never checks it.
 - `--body-file` gives the text as the file holds it, as `gh` does: the file's name is read from the current folder when
   it is relative, and `-` is standard input. The text is read before the write takes its lock. A text given twice is a
-  usage error, and a file that can't be read is an error. `edit` refuses a blank text from it, which is what a failed
-  command before a pipe gives: `--body ""` clears the body.
+  usage error, and a file that can't be read is an error. `edit` refuses a blank text from it, such as a command
+  before a pipe leaves when it fails before it prints anything: `--body ""` clears the body.
 - Every write takes `--as <actor>` and, optionally, `--persona <p>` and `--model <m>`. The actor can also come from the
   `CAIRN_ACTOR` environment variable. `new` and `comment` record all three as `by`, `persona` and `model`; `retract`
   records the actor as `retracted_by`.
