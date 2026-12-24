@@ -265,7 +265,8 @@ An agent with only the binary learns these from `cairn help`:
 - `retract` keeps the comment where it is and adds the retracted fields.
 - `show` leaves retracted comments out, in text and in `--json`. `show --retracted` includes them, marked.
 - `show --limit N` prints the issue with its newest N comments, and when that leaves some out it warns `5 of 41 comments
-  shown; leave out --limit for all`. `show <id> <comment>` prints that comment alone, retracted or not.
+  shown; leave out --limit for all`. The text says so too, before the first comment, since a reader can drop the
+  warning. `show <id> <comment>` prints that comment alone, retracted or not.
 - A new comment whose word-overlap score (below) with a retracted comment on the same issue reaches `retracted_match`
   is still added, with a warning that names the retracted comment and its reason. With `--json` its data lists them
   as `retracted_matches`.

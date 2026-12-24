@@ -243,8 +243,8 @@ func runShow(c *call) (output, error) {
 		}
 		return output{commentData(comments[n]), commentText(comments[n])}, nil
 	}
-	comments = c.visible(comments, limit, "")
-	return output{showData(i, comments), showText(i, comments)}, nil
+	comments, leftOut := c.visible(comments, limit, "")
+	return output{showData(i, comments), showText(i, comments, leftOut)}, nil
 }
 
 // showBranches is show --branches: the checkout's version of the issue when it has one, then each branch's, each with
@@ -270,7 +270,7 @@ func showBranches(c *call, s *store.Store, issueID string, limit int) (output, e
 	data := make([]showBranchJSON, len(versions))
 	var text strings.Builder
 	for n, v := range versions {
-		comments := c.visible(v.comments, limit, v.branch)
+		comments, leftOut := c.visible(v.comments, limit, v.branch)
 		data[n] = showBranchJSON{showData(v.issue, comments), v.branch}
 		if n > 0 {
 			text.WriteString("\n")
@@ -278,30 +278,33 @@ func showBranches(c *call, s *store.Store, issueID string, limit int) (output, e
 		if v.branch != "" {
 			text.WriteString(line("=== branch %s ===", v.branch))
 		}
-		text.WriteString(showText(v.issue, comments))
+		text.WriteString(showText(v.issue, comments, leftOut))
 	}
 	return output{data, text.String()}, nil
 }
 
 // visible is the comments show prints: the active ones, or all of them with --retracted, and of those the newest limit
-// unless limit is 0. When that leaves some out it warns, and names the branch they are on unless that is "".
-func (c *call) visible(comments []model.Comment, limit int, branch string) []model.Comment {
+// unless limit is 0. When that leaves some out it says how many are left, and warns of it too, with the branch they are
+// on unless that is "".
+func (c *call) visible(comments []model.Comment, limit int, branch string) (shown []model.Comment, leftOut string) {
 	if !c.switches[flagRetracted] {
 		comments = slices.DeleteFunc(comments, model.Comment.Retracted)
 	}
 	total := len(comments)
 	if limit == 0 || total <= limit {
-		return comments
+		return comments, ""
 	}
+	leftOut = fmt.Sprintf("%d of %d comments shown; leave out --%s for all", limit, total, flagLimit)
 	if branch != "" {
 		branch = "branch " + branch + ": "
 	}
-	c.warn(fmt.Sprintf("%s%d of %d comments shown; leave out --%s for all", branch, limit, total, flagLimit))
-	return comments[total-limit:]
+	c.warn(branch + leftOut)
+	return comments[total-limit:], leftOut
 }
 
-// showText is the issue and its comments for a person to read.
-func showText(i model.Issue, comments []model.Comment) string {
+// showText is the issue and its comments for a person to read, with leftOut, unless it is "", where the comments that
+// are not among them would be.
+func showText(i model.Issue, comments []model.Comment, leftOut string) string {
 	var b strings.Builder
 	field := func(key, value string) { b.WriteString(line("%s: %s", key, value)) }
 	optField := func(key, value string) {
@@ -324,6 +327,9 @@ func showText(i model.Issue, comments []model.Comment) string {
 	field("updated", model.FormatTime(i.Updated))
 	if i.Body != "" {
 		b.WriteString("\n" + i.Body)
+	}
+	if leftOut != "" {
+		b.WriteString("\n" + line("[%s]", leftOut))
 	}
 	for _, cm := range comments {
 		b.WriteString("\n" + commentText(cm))
