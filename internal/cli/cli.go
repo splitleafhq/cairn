@@ -160,7 +160,7 @@
 //     their places, each marked "retracted" with its retracted_by, retracted_at, reason and disproved_by. Data: the
 //     issue plus "comments", its active comments in order (all of them with --retracted), a list never null. --limit N,
 //     read as ls reads it, keeps the newest N of those comments; when that leaves some out, the command warns "<shown>
-//     of <all> comments shown; leave out --limit for all".
+//     of <all> comments shown; leave out --limit for all", and the text has that in brackets before the first comment.
 //   - show <id> <comment>: one comment, retracted or not. Text: the comment as show <id> prints it. Data: the comment.
 //     Any of show's flags is a usage error with it, and a comment that does not exist is not_found.
 //   - ls [--status s] [--closed] [--archived] [--owed] [--tag t]... [--milestone m] [--due-before YYYY-MM-DD]: lists
