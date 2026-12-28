@@ -59,8 +59,7 @@ Cairn finds the main checkout's tracker by reading git's files, in 27 µs. Askin
   removing cache files for titles that no longer exist.
 
 ### Board
-Not built: `board [dir...]` over several trackers and `serve`, which wait for a second tracker; grouping by project; and
-a cap on the cards a terminal board prints.
+`board [dir...]` over several trackers and `serve` wait for a second tracker.
 
 ### Write lock
 - Without a lock, writes met on git's index lock and were left uncommitted, where only a later write to the same issue
